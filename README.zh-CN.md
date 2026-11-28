@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0xTaoZ/onebrain/releases/latest"><b>下载 Apple 芯片版</b></a>
+  <a href="https://github.com/0xTaoZ/onebrain-rooms/releases/latest"><b>下载 Apple 芯片版</b></a>
   · <a href="#安装">安装指南</a>
   · <a href="#对比协作方式">产品对比</a>
   · <a href="#数据">Token 曲线</a>
@@ -20,7 +20,7 @@
 <p align="center"><a href="README.md">English</a> · 简体中文 · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center">
-  <a href="https://github.com/0xTaoZ/onebrain/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/0xTaoZ/onebrain?style=flat-square&color=1d1d1f"></a>
+  <a href="https://github.com/0xTaoZ/onebrain-rooms/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/0xTaoZ/onebrain-rooms?style=flat-square&color=1d1d1f"></a>
   <img alt="macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-1d1d1f?style=flat-square&logo=apple">
   <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1d1d1f?style=flat-square"></a>
 </p>
@@ -65,7 +65,7 @@
 
 | | 一行命令安装（推荐） | 下载 `.dmg` |
 | --- | --- | --- |
-| **怎么装** | 粘贴到终端运行：<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain/main/install.sh \| bash` | 在 [Releases](https://github.com/0xTaoZ/onebrain/releases/latest) 下载 `OneBrain_x.y.z_aarch64.dmg`，打开后把 **OneBrain** 拖进「应用程序」 |
+| **怎么装** | 粘贴到终端运行：<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain-rooms/main/install.sh \| bash` | 在 [Releases](https://github.com/0xTaoZ/onebrain-rooms/releases/latest) 下载 `OneBrain_x.y.z_aarch64.dmg`，打开后把 **OneBrain** 拖进「应用程序」 |
 | **第一次打开** | 直接就能打开。 | 如果 macOS 拦截，打开 **系统设置 → 隐私与安全性**，点 **仍要打开**。如果提示"已损坏"：`xattr -dr com.apple.quarantine /Applications/OneBrain.app` |
 | **需要** | Apple 芯片的 Mac（M1 及以后），以及至少一个已登录的编程 CLI：Claude Code、Codex 或 Gemini CLI | 同左 |
 
@@ -183,7 +183,7 @@ cargo test --workspace
 
 ## 关注项目
 
-点个 Star 关注后续进展，也欢迎在 [GitHub Issues](https://github.com/0xTaoZ/onebrain/issues) 说说你第一个群里发生了什么。
+点个 Star 关注后续进展，也欢迎在 [GitHub Issues](https://github.com/0xTaoZ/onebrain-rooms/issues) 说说你第一个群里发生了什么。
 
 ---
 

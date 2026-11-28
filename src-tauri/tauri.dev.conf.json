@@ -80,7 +80,7 @@
       "active": true,
       "dialog": false,
       "endpoints": [
-        "https://github.com/0xTaoZ/onebrain/releases/latest/download/latest.json"
+        "https://github.com/0xTaoZ/onebrain-rooms/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQxQTYzMkEzNTFBQzg4QjEKUldTeGlLeFJvekttMGRJbXJNbVN0c28xbXdhcFROdTd5TlFOZUJFa0l5NVFheTJJTGRsTXRKM2cK"
     },
