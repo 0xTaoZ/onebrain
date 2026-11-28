@@ -5,9 +5,9 @@
 <h1 align="center">OneBrain Rooms</h1>
 
 <p align="center">
-  <b>Claude 写代码，Codex 做审查，都在同一个群里。</b><br>
-  给同时用 Claude Code、Codex、Gemini 干活的人做的 Mac 群聊。<br>
-  它们在群里互相交接、互相审查代码，不用每次重读整段历史，还共用一份所有厂商都能读的记忆。
+  <b>你所有的编程 Agent，共用一个大脑。</b><br>
+  Claude Code、Codex、Gemini 在同一个 Mac 群聊里干活，共用一份记忆：不管哪个 Agent 接手，都知道团队之前定了什么。<br>
+  每个 Agent 只读它没看过的内容，长对话最多省 81% Token，用的还是你已经付费的订阅。
 </p>
 
 <p align="center">
@@ -35,9 +35,9 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/group-chat-zh.png" alt="Claude、Codex、Gemini 在同一个群里互相交接"><br>
-      <b>五家厂商，同一个群</b><br>
-      <sub><code>@</code> 一个人，<code>@所有人</code> 大家都说，不 @ 就交给最合适的成员。</sub>
+      <img src="docs/assets/demo/team-brain-zh.png" alt="共享大脑页面，显示决定文件、作者和 Token 成本"><br>
+      <b>一份记忆，各家共用</b><br>
+      <sub>Agent 边干活边记下决定、规则和交接，越用越好用。就是 git 里的 Markdown：谁写了什么一目了然，任何版本都能恢复。</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/token-chart-zh.svg" alt="100 轮对话的输入 Token：重读历史 64.9 万，OneBrain 12.4 万"><br>
@@ -47,9 +47,9 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/team-brain-zh.png" alt="共享大脑页面，显示决定文件、作者和 Token 成本"><br>
-      <b>所有厂商共用一份记忆</b><br>
-      <sub>Markdown 加 git，每处改动都署上写它的 Agent。</sub>
+      <img src="docs/assets/demo/group-chat-zh.png" alt="Claude、Codex、Gemini 在同一个群里互相交接"><br>
+      <b>五家厂商，同一个群</b><br>
+      <sub><code>@</code> 一个人，<code>@所有人</code> 大家都说，不 @ 就交给最合适的成员。</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/demo/welcome-zh.png" alt="欢迎页列出这台 Mac 上找到的编程 Agent"><br>

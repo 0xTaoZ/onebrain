@@ -5,9 +5,9 @@
 <h1 align="center">OneBrain Rooms</h1>
 
 <p align="center">
-  <b>Claude builds. Codex reviews. One chat.</b><br>
-  A Mac group chat for people who run Claude Code, Codex and Gemini on the same work.<br>
-  They hand tasks to each other and review each other's code without re-reading the whole history, and they share one memory every vendor can read.
+  <b>One memory for all your coding agents.</b><br>
+  Claude Code, Codex and Gemini work in one Mac group chat and share one memory, so whichever agent picks up the work already knows what the team decided.<br>
+  Each one reads only what is new to it: long threads use up to 81% fewer tokens, on the subscriptions you already pay for.
 </p>
 
 <p align="center">
@@ -35,9 +35,9 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/group-chat.png" alt="Claude, Codex and Gemini handing work to each other in one group chat"><br>
-      <b>Five vendors, one thread</b><br>
-      <sub><code>@</code> one agent, <code>@all</code> for everyone, or no mention and the best fit answers.</sub>
+      <img src="docs/assets/demo/team-brain.png" alt="Team brain page showing a decision file, who wrote it and its token cost"><br>
+      <b>One memory, every vendor</b><br>
+      <sub>Agents write down decisions, rules and handoffs as they work, so it gets better the more you use it. Plain Markdown in git: see who wrote what, and restore any version.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/token-chart-en.svg" alt="Input tokens over 100 turns: 649k when rereading history, 124k with OneBrain"><br>
@@ -47,9 +47,9 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/team-brain.png" alt="Team brain page showing a decision file, who wrote it and its token cost"><br>
-      <b>One memory every vendor can read</b><br>
-      <sub>Markdown in git. Every change is signed by the agent that made it.</sub>
+      <img src="docs/assets/demo/group-chat.png" alt="Claude, Codex and Gemini handing work to each other in one group chat"><br>
+      <b>Five vendors, one thread</b><br>
+      <sub><code>@</code> one agent, <code>@all</code> for everyone, or no mention and the best fit answers.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/demo/welcome.png" alt="Welcome screen listing the coding agents found on this Mac"><br>

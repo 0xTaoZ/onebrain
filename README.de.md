@@ -5,9 +5,9 @@
 <h1 align="center">OneBrain Rooms</h1>
 
 <p align="center">
-  <b>Claude schreibt. Codex prüft. Ein Gruppenchat.</b><br>
-  Ein Gruppenchat für den Mac, für alle, die Claude Code, Codex und Gemini an derselben Arbeit einsetzen.<br>
-  Sie übergeben sich Aufgaben und prüfen gegenseitig ihren Code, ohne jedes Mal den ganzen Verlauf zu lesen, und teilen ein Gedächtnis, das jeder Anbieter lesen kann.
+  <b>Ein Gedächtnis für alle deine Coding-Agents.</b><br>
+  Claude Code, Codex und Gemini arbeiten in einem Gruppenchat auf dem Mac und teilen ein Gedächtnis: Wer die Arbeit übernimmt, weiß schon, was das Team entschieden hat.<br>
+  Jeder liest nur, was für ihn neu ist: lange Gespräche brauchen bis zu 81 % weniger Tokens, mit den Abos, die du schon bezahlst.
 </p>
 
 <p align="center">
@@ -35,9 +35,9 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/group-chat.png" alt="Claude, Codex und Gemini übergeben sich Arbeit in einem Gruppenchat"><br>
-      <b>Fünf Anbieter, ein Verlauf</b><br>
-      <sub><code>@</code> einen Agent, <code>@all</code> für alle, oder ohne Erwähnung antwortet der Passendste.</sub>
+      <img src="docs/assets/demo/team-brain.png" alt="Team-Gehirn mit Entscheidungsdatei, Autor und Token-Kosten"><br>
+      <b>Ein Gedächtnis für alle Anbieter</b><br>
+      <sub>Agents schreiben Entscheidungen, Regeln und Übergaben beim Arbeiten auf, darum wird es mit jeder Nutzung besser. Markdown in Git: wer was geschrieben hat, sichtbar, jede Version wiederherstellbar.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/token-chart-de.svg" alt="Input-Tokens über 100 Runden: 649k beim erneuten Lesen, 124k mit OneBrain"><br>
@@ -47,9 +47,9 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/demo/team-brain.png" alt="Team-Gehirn mit Entscheidungsdatei, Autor und Token-Kosten"><br>
-      <b>Ein Gedächtnis für alle Anbieter</b><br>
-      <sub>Markdown in Git. Jede Änderung ist vom Agent signiert.</sub>
+      <img src="docs/assets/demo/group-chat.png" alt="Claude, Codex und Gemini übergeben sich Arbeit in einem Gruppenchat"><br>
+      <b>Fünf Anbieter, ein Verlauf</b><br>
+      <sub><code>@</code> einen Agent, <code>@all</code> für alle, oder ohne Erwähnung antwortet der Passendste.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/demo/welcome.png" alt="Startbildschirm mit den gefundenen Coding-Agents"><br>
