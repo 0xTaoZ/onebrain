@@ -66,7 +66,7 @@
 | | Installation per Einzeiler (empfohlen) | `.dmg` herunterladen |
 | --- | --- | --- |
 | **So geht's** | Im Terminal einfügen:<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain-rooms/main/install.sh \| bash` | `OneBrain_x.y.z_aarch64.dmg` unter [Releases](https://github.com/0xTaoZ/onebrain-rooms/releases/latest) laden, öffnen und **OneBrain** in **Programme** ziehen |
-| **Erster Start** | Öffnet sofort. | Blockiert macOS die App: **Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen**. Meldet macOS, die App sei beschädigt: `xattr -dr com.apple.quarantine /Applications/OneBrain.app` |
+| **Erster Start** | Öffnet sofort. | Blockiert macOS die App: **Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen**. Meldet macOS, die App sei beschädigt: `xattr -dr com.apple.quarantine /Applications/OneBrain.app`<br>Schritt für Schritt mit Screenshots: [Bitte zuerst lesen](docs/install/OneBrain-Read-Me-First.pdf) (liegt auch im DMG). |
 | **Voraussetzung** | Mac mit Apple Silicon (M1 oder neuer) und mindestens ein angemeldetes Coding-CLI: Claude Code, Codex oder Gemini CLI | Ebenso |
 
 OneBrain nutzt die CLIs, die du schon hast, mit deinen eigenen Abos, und sieht deine Schlüssel nie. In **Programme** heißt die App **OneBrain**.

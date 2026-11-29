@@ -61,7 +61,7 @@
         "background": "dmg/background.png",
         "windowSize": {
           "width": 660,
-          "height": 400
+          "height": 540
         },
         "appPosition": {
           "x": 180,
