@@ -29,7 +29,6 @@ use super::{
     super::{
         chat_runner::ChatRunner,
         config::{self, UiLanguage},
-        workflow_analytics,
         workflow_iteration::IterationManager,
         workflow_loop_executor::{
             LoopExecutor, has_matching_active_skip_waiver, loop_skip_issue_scope_id_for_feedback,
@@ -215,13 +214,6 @@ impl WorkflowOrchestrator {
             "user_accepted",
         )
         .await?;
-        workflow_analytics::track_final_review_decision(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            execution.plan_id,
-            true,
-        );
         let completed_execution = Self::transition_execution_and_sync(
             pool,
             chat_runner,
@@ -290,13 +282,6 @@ impl WorkflowOrchestrator {
             "user_rejected",
         )
         .await?;
-        workflow_analytics::track_final_review_decision(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            execution.plan_id,
-            false,
-        );
 
         let recompiling_execution = Self::transition_execution_and_sync(
             pool,
@@ -723,14 +708,6 @@ impl WorkflowOrchestrator {
         .await?;
         transaction.commit().await?;
 
-        workflow_analytics::track_review_decision_recorded(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            step.id,
-            if is_approved { "approved" } else { "rejected" },
-            "user",
-        );
         let refreshed_execution = Self::refresh_review_state_after_commit(
             pool,
             chat_runner,
@@ -1153,14 +1130,6 @@ impl WorkflowOrchestrator {
         .await?;
         transaction.commit().await?;
 
-        workflow_analytics::track_review_decision_recorded(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            step.id,
-            if is_approved { "approved" } else { "rejected" },
-            "user",
-        );
         if let Some(decision) = decision_transcript.as_ref() {
             let inbox_message = Self::localized_loop_skipped_decision_inbox_message().await;
             InboxService::new()

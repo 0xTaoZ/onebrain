@@ -120,6 +120,11 @@ assert.equal(normalizeRunnerType("KIRO_CLI"), "KIRO_CLI");
 assert.equal(normalizeRunnerType("kiro-cli"), "KIRO_CLI");
 assert.equal(normalizeRunnerType("kiro_cli"), "KIRO_CLI");
 
+// --- Removed runners stay unknown instead of mapping to a live runtime ----
+
+assert.equal(normalizeRunnerType("OPEN_TEAMS_CLI"), null);
+assert.equal(normalizeRunnerType("openteams-cli"), null);
+
 const piModelOption: AcpConfigOptionSnapshot = {
   ...modelOption,
   id: "model",
@@ -168,7 +173,6 @@ const nonAcpRunners = [
   "AMP",
   "CODEX",
   "OPENCODE",
-  "OPEN_TEAMS_CLI",
   "CURSOR_AGENT",
   "COPILOT",
   "DROID",

@@ -431,7 +431,7 @@ fn commit_generated_gitignore(workspace_path: &Path) -> Result<(), WorkspaceGitE
     let tree = repo.find_tree(tree_id).map_err(|_| error())?;
     let signature = repo
         .signature()
-        .or_else(|_| git2::Signature::now("openteams", "noreply@openteams.com"))
+        .or_else(|_| git2::Signature::now("OneBrain Rooms", "noreply@onebrain-rooms.local"))
         .map_err(|_| error())?;
 
     let parents = match repo.head() {

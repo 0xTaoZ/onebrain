@@ -130,23 +130,6 @@ export interface CustomProviderProbeResponse {
   models: ModelInfo[];
 }
 
-export interface SyncToCliRequest {
-  custom_provider_id: string | null;
-}
-
-export interface SyncToCliResponse {
-  synced: boolean;
-  message: string;
-  config_path: string | null;
-}
-
-export interface RestartCliResponse {
-  restarted: boolean;
-  message: string;
-  base_url: string | null;
-  port: number | null;
-}
-
 export function trimToNull(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;

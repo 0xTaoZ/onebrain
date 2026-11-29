@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Github, RefreshCw, Unplug } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Github, RefreshCw, Unplug } from 'lucide-react';
+import { GitHubConnectPanel } from '@/components/github/GitHubConnectPanel';
 import { githubAuthApi, projectGithubApi } from '@/lib/api';
 import type {
   GitHubAccount,
-  GitHubDeviceFlowStartResponse,
   GitHubErrorData,
   GitHubRepositorySummary,
   JsonValue,
@@ -25,28 +25,14 @@ const statusClass: Record<string, string> = {
   error: 'text-amber-400',
 };
 
-export const DEVICE_FLOW_POLL_INTERVAL_MS = 1000;
-
-export const getDeviceFlowOpenUrl = (
-  flow: GitHubDeviceFlowStartResponse,
-): string => flow.verification_uri_complete ?? flow.verification_uri;
-
-export const shouldContinueDeviceFlowPolling = (
-  status: string,
-): boolean => status === 'pending' || status === 'slow_down';
-
 export function ProjectGitHubSettings({ projectId }: ProjectGitHubSettingsProps) {
   const [account, setAccount] = useState<GitHubAccount | null>(null);
   const [repos, setRepos] = useState<ProjectRepoIntegration[]>([]);
   const [githubRepos, setGithubRepos] = useState<GitHubRepositorySummary[]>([]);
-  const [deviceFlow, setDeviceFlow] =
-    useState<GitHubDeviceFlowStartResponse | null>(null);
-  const [deviceFlowStatus, setDeviceFlowStatus] = useState<string | null>(null);
-  const [pollingDeviceFlow, setPollingDeviceFlow] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [action, setAction] = useState<string | null>(null);
   const [error, setError] = useState<GitHubErrorData | null>(null);
-  const devicePollInFlightRef = useRef(false);
   const [githubRepoFullName, setGithubRepoFullName] = useState('');
   const [owner, setOwner] = useState('');
   const [repoName, setRepoName] = useState('');
@@ -85,59 +71,6 @@ export function ProjectGitHubSettings({ projectId }: ProjectGitHubSettingsProps)
   useEffect(() => {
     void load();
   }, [load]);
-
-  const startDeviceFlow = async () => {
-    const authWindow =
-      typeof window === 'undefined' ? null : window.open('about:blank', '_blank');
-    setAction('connect');
-    setError(null);
-    try {
-      const flow = await githubAuthApi.startDeviceFlow();
-      setDeviceFlow(flow);
-      setDeviceFlowStatus('pending');
-      void copyDeviceCode(flow.user_code);
-      openDeviceFlowUrl(flow, authWindow);
-    } catch (err) {
-      authWindow?.close();
-      setError(toSettingsError(err));
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const pollDeviceFlow = useCallback(async () => {
-    if (!deviceFlow || devicePollInFlightRef.current) return;
-    devicePollInFlightRef.current = true;
-    setPollingDeviceFlow(true);
-    setError(null);
-    try {
-      const result = await githubAuthApi.pollDeviceFlow(deviceFlow.device_code);
-      setDeviceFlowStatus(result.status);
-      if (result.account) {
-        setAccount(result.account);
-        setDeviceFlow(null);
-        await load();
-      } else if (!shouldContinueDeviceFlowPolling(result.status)) {
-        setDeviceFlow(null);
-        setError(deviceFlowPollError(result.status, result.error));
-      }
-    } catch (err) {
-      setError(toSettingsError(err));
-    } finally {
-      devicePollInFlightRef.current = false;
-      setPollingDeviceFlow(false);
-    }
-  }, [deviceFlow, load]);
-
-  useEffect(() => {
-    if (!deviceFlow) return;
-    void pollDeviceFlow();
-    if (typeof window === 'undefined') return;
-    const timer = window.setInterval(() => {
-      void pollDeviceFlow();
-    }, DEVICE_FLOW_POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [deviceFlow, pollDeviceFlow]);
 
   const disconnectAccount = async () => {
     setAction('disconnect-account');
@@ -327,8 +260,7 @@ export function ProjectGitHubSettings({ projectId }: ProjectGitHubSettingsProps)
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={startDeviceFlow}
-              disabled={action === 'connect'}
+              onClick={() => setConnecting((open) => !open)}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
             >
               <Github className="h-3.5 w-3.5" />
@@ -348,50 +280,14 @@ export function ProjectGitHubSettings({ projectId }: ProjectGitHubSettingsProps)
           </div>
         </div>
 
-        {deviceFlow && (
-          <div className="mt-4 rounded-md border border-[var(--hairline)] bg-[var(--surface-2)] p-3">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <p className="text-xs font-medium text-[var(--ink)]">
-                  Enter code {deviceFlow.user_code} at GitHub
-                </p>
-                <p className="mt-1 text-[11px] text-[var(--ink-subtle)]">
-                  Waiting for authorization. Status checks run every second.
-                  {deviceFlowStatus ? ` Current status: ${deviceFlowStatus}.` : ''}
-                </p>
-                <p className="mt-1 font-mono text-[11px] text-[var(--ink-tertiary)]">
-                  {getDeviceFlowOpenUrl(deviceFlow)}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void navigator.clipboard?.writeText(deviceFlow.user_code)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--hairline)] px-3 py-1.5 text-xs text-[var(--ink-subtle)]"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  Copy
-                </button>
-                <a
-                  href={getDeviceFlowOpenUrl(deviceFlow)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center rounded-md border border-[var(--hairline)] px-3 py-1.5 text-xs text-[var(--ink-subtle)]"
-                >
-                  Open GitHub
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void pollDeviceFlow()}
-                  disabled={pollingDeviceFlow}
-                  className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                >
-                  {pollingDeviceFlow ? 'Checking...' : 'Check now'}
-                </button>
-              </div>
-            </div>
+        {(connecting || !account) && (
+          <div className="mt-4">
+            <GitHubConnectPanel
+              onConnected={async () => {
+                setConnecting(false);
+                await load();
+              }}
+            />
           </div>
         )}
       </section>
@@ -622,42 +518,6 @@ export const parseRepoGrant = (value: string): JsonValue | null => {
 
 export const formatRepoGrant = (value: JsonValue | null): string =>
   value === null ? '' : JSON.stringify(value, null, 2);
-
-const copyDeviceCode = async (userCode: string): Promise<void> => {
-  try {
-    await navigator.clipboard?.writeText(userCode);
-  } catch {
-    // Browser clipboard permissions are best-effort; the code remains visible.
-  }
-};
-
-const openDeviceFlowUrl = (
-  flow: GitHubDeviceFlowStartResponse,
-  authWindow: Window | null,
-): void => {
-  const url = getDeviceFlowOpenUrl(flow);
-  if (authWindow && !authWindow.closed) {
-    authWindow.location.href = url;
-    return;
-  }
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-};
-
-const deviceFlowPollError = (
-  status: string,
-  error: GitHubErrorData | string | null,
-): GitHubErrorData => {
-  if (error && typeof error === 'object') return error;
-  return {
-    code: `github_device_flow_${status}`,
-    message:
-      typeof error === 'string' && error
-        ? error
-        : `GitHub authorization ${status}. Start the connection again if needed.`,
-  };
-};
 
 const toSettingsError = (error: unknown): GitHubErrorData => {
   const githubError = extractGitHubError(error);

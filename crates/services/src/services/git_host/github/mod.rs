@@ -17,7 +17,7 @@ use super::{
     types::{CreatePrRequest, GitHostError, OpenPrInfo, ProviderKind, UnifiedPrComment},
 };
 use crate::services::github::{
-    auth::{DeviceFlowGitHubAuthProvider, GitHubAuthProvider},
+    auth::{GitHubAuthProvider, LocalGitHubAuthProvider},
     rest_client::{CreateGitHubPullRequest, GitHubPullRequestSummary, GitHubRestClient},
 };
 
@@ -30,7 +30,7 @@ impl GitHubProvider {
     }
 
     async fn rest_client(&self) -> Result<GitHubRestClient, GitHostError> {
-        let provider = DeviceFlowGitHubAuthProvider::from_env()
+        let provider = LocalGitHubAuthProvider::from_env()
             .map_err(|err| GitHostError::AuthFailed(err.to_string()))?;
         let token = provider
             .access_token()

@@ -17,6 +17,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { GitHubConnectPanel } from '@/components/github/GitHubConnectPanel';
 import {
   useCallback,
   useEffect,
@@ -75,10 +76,7 @@ import {
 import type {
   BackendChatSession,
   GitHubAccount,
-  GitHubDeviceFlowStartResponse,
   GitHubIssueSummary,
-  GitHubOAuthStartResponse,
-  GitHubOAuthStatusResponse,
   GitHubRepositorySummary,
   IssueIntegrationProvider,
   ProjectIssueIntegrationsResponse,
@@ -929,12 +927,6 @@ export function IssuePage() {
     null,
   );
   const [linkingRepoName, setLinkingRepoName] = useState<string | null>(null);
-  const [oauthFlow, setOauthFlow] =
-    useState<GitHubOAuthStartResponse | null>(null);
-  const [authFlow, setAuthFlow] =
-    useState<GitHubDeviceFlowStartResponse | null>(null);
-  const [authStatus, setAuthStatus] = useState<string | null>(null);
-  const oauthFallbackStartedRef = useRef(false);
   const integrationsRequestIdRef = useRef(0);
   const workItemsRequestIdRef = useRef(0);
   const issueListRef = useRef<HTMLDivElement>(null);
@@ -1165,48 +1157,6 @@ export function IssuePage() {
     }
   }, [selectedProjectId]);
 
-  const startDeviceAuthorization = useCallback(async (message: string) => {
-    const flow = await githubAuthApi.startDeviceFlow();
-    setAuthFlow(flow);
-    setAuthStatus('pending');
-    openGitHubDeviceFlow(flow);
-    setInteractionMessage(message);
-  }, []);
-
-  const startOAuthDeviceFallback = useCallback(
-    async (reason: string, flowId?: string) => {
-      if (oauthFallbackStartedRef.current) return;
-      oauthFallbackStartedRef.current = true;
-      setOauthFlow(null);
-      if (flowId) {
-        await githubAuthApi.cancelOAuthFlow(flowId).catch(() => undefined);
-      }
-      setIntegrationError(
-        tr(
-          'issue.linkDialog.error.oauthFallback',
-          '{reason}. Starting device authorization fallback.',
-          { reason },
-        ),
-      );
-      try {
-        await startDeviceAuthorization(
-          tr(
-            'issue.linkDialog.notice.deviceFallbackStarted',
-            'GitHub device authorization fallback started',
-          ),
-        );
-      } catch (fallbackError) {
-        setIntegrationError(
-          tr(
-            'issue.linkDialog.error.deviceFallbackFailed',
-            '{reason}. Device fallback failed: {error}',
-            { reason, error: errorMessage(fallbackError) },
-          ),
-        );
-      }
-    },
-    [startDeviceAuthorization, tr],
-  );
 
   useEffect(() => {
     void loadIssueIntegrations();
@@ -1241,143 +1191,6 @@ export function IssuePage() {
     };
   }, [selectedProjectId]);
 
-  useEffect(() => {
-    if (!oauthFlow) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const schedule = (delayMs: number) => {
-      timer = window.setTimeout(
-        () => void poll(),
-        githubOAuthPollDelay(delayMs),
-      );
-    };
-    const poll = async () => {
-      try {
-        const result = await githubAuthApi.getOAuthStatus(oauthFlow.flow_id);
-        if (cancelled) return;
-        setAuthStatus(result.status);
-        const account = result.account;
-        if (account) {
-          setIntegrationState((current) =>
-            markIssueIntegrationsAuthorized(current, account),
-          );
-          setOauthFlow(null);
-          setAuthFlow(null);
-          setIntegrationError('');
-          setInteractionMessage(
-            tr(
-              'issue.linkDialog.notice.authorizedAs',
-              'GitHub authorized as {login}',
-              { login: account.login },
-            ),
-          );
-          await loadIssueIntegrations();
-          return;
-        }
-        if (result.status === 'error') {
-          const reason =
-            result.error ??
-            tr(
-              'issue.linkDialog.error.oauthFailed',
-              'GitHub OAuth authorization failed',
-            );
-          if (shouldAutoFallbackToDevice(result)) {
-            await startOAuthDeviceFallback(reason, oauthFlow.flow_id);
-          } else {
-            setOauthFlow(null);
-            setIntegrationError(
-              reason,
-            );
-          }
-          return;
-        }
-        if (result.status === 'denied' || result.status === 'expired') {
-          setOauthFlow(null);
-          setIntegrationError(
-            tr(
-              'issue.linkDialog.error.authorizationStatus',
-              'GitHub authorization {status}.',
-              { status: result.status },
-            ),
-          );
-          return;
-        }
-        schedule(result.retry_after_ms ?? oauthFlow.poll_after_ms);
-      } catch (error) {
-        if (!cancelled) {
-          await startOAuthDeviceFallback(
-            errorMessage(error),
-            oauthFlow.flow_id,
-          );
-        }
-      }
-    };
-    schedule(oauthFlow.poll_after_ms);
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [loadIssueIntegrations, oauthFlow, startOAuthDeviceFallback, tr]);
-
-  useEffect(() => {
-    if (!authFlow) return;
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const result = await githubAuthApi.pollDeviceFlow(authFlow.device_code);
-        if (cancelled) return;
-        setAuthStatus(result.status);
-        const account = result.account;
-        if (account) {
-          setIntegrationState((current) =>
-            markIssueIntegrationsAuthorized(current, account),
-          );
-          setAuthFlow(null);
-          setIntegrationError('');
-          setInteractionMessage(
-            tr(
-              'issue.linkDialog.notice.authorizedAs',
-              'GitHub authorized as {login}',
-              { login: account.login },
-            ),
-          );
-          await loadIssueIntegrations();
-          return;
-        }
-        if (
-          result.status === 'denied' ||
-          result.status === 'expired' ||
-          result.status === 'error'
-        ) {
-          setAuthFlow(null);
-          setIntegrationError(
-            typeof result.error === 'string'
-              ? result.error
-              : result.error?.message ??
-                  tr(
-                    'issue.linkDialog.error.authorizationStatusBare',
-                    'GitHub authorization {status}',
-                    { status: result.status },
-                  ),
-          );
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setAuthFlow(null);
-          setIntegrationError(errorMessage(error));
-        }
-      }
-    };
-    void poll();
-    const timer = window.setInterval(
-      () => void poll(),
-      Math.max(1000, Number(authFlow.interval || 1) * 1000),
-    );
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [authFlow, loadIssueIntegrations, tr]);
 
   const handleFilterChange = (filter: IssueFilter) => {
     setActiveFilter(filter);
@@ -1839,44 +1652,17 @@ export function IssuePage() {
     void loadIssueIntegrations();
   };
 
-  const startGitHubOAuthAuthorization = useCallback(
-    async (message: string, authWindow?: Window | null) => {
-      oauthFallbackStartedRef.current = false;
-      setOauthFlow(null);
-      setAuthFlow(null);
-      try {
-        const flow = await githubAuthApi.startOAuthFlow();
-        if (!openGitHubOAuthFlow(flow, authWindow)) {
-          authWindow?.close();
-          await startOAuthDeviceFallback('GitHub authorization popup was blocked', flow.flow_id);
-          return;
-        }
-        setOauthFlow(flow);
-        setAuthStatus('pending');
-        setInteractionMessage(message);
-      } catch (error) {
-        authWindow?.close();
-        await startOAuthDeviceFallback(errorMessage(error));
-      }
-    },
-    [startOAuthDeviceFallback],
-  );
-
-  const handleAuthorizeGitHub = async () => {
-    const authWindow = openBlankAuthWindow();
-    setIntegrationAction('authorize-github');
+  const handleGitHubConnected = async (account: GitHubAccount) => {
     setIntegrationError('');
-    try {
-      await startGitHubOAuthAuthorization(
-        tr(
-          'issue.linkDialog.notice.authorizationOpened',
-          'GitHub authorization opened',
-        ),
-        authWindow,
-      );
-    } finally {
-      setIntegrationAction(null);
-    }
+    setIntegrationState((current) =>
+      current ? markIssueIntegrationsAuthorized(current, account) : current,
+    );
+    setInteractionMessage(
+      tr('issue.linkDialog.notice.connected', 'GitHub connected as {login}', {
+        login: account.login,
+      }),
+    );
+    await loadIssueIntegrations();
   };
 
   const handleSwitchGitHubAccount = async () => {
@@ -1891,7 +1677,6 @@ export function IssuePage() {
       );
       return;
     }
-    const authWindow = openBlankAuthWindow();
 
     setIntegrationAction('switch-github-account');
     setIntegrationError('');
@@ -1928,24 +1713,16 @@ export function IssuePage() {
       setInteractionMessage(
         repoToUnlink
           ? tr(
-              'issue.linkDialog.notice.unlinkedAndAuthOpened',
-              'Unlinked GitHub repository {repoName} and opened authorization',
+              'issue.linkDialog.notice.unlinkedForSwitch',
+              'Unlinked GitHub repository {repoName}. Connect the other account below.',
               { repoName: repoIntegrationLabel(repoToUnlink) },
             )
           : tr(
-              'issue.linkDialog.notice.authorizationOpened',
-              'GitHub authorization opened',
+              'issue.linkDialog.notice.disconnectedForSwitch',
+              'GitHub disconnected. Connect the other account below.',
             ),
       );
-      await startGitHubOAuthAuthorization(
-        tr(
-          'issue.linkDialog.notice.switchAuthOpened',
-          'GitHub authorization opened for account switch',
-        ),
-        authWindow,
-      );
     } catch (error) {
-      authWindow?.close();
       setIntegrationError(errorMessage(error));
     } finally {
       setIntegrationAction(null);
@@ -2187,11 +1964,8 @@ export function IssuePage() {
         loading={integrationLoading}
         error={integrationError}
         action={integrationAction}
-        oauthFlow={oauthFlow}
-        authFlow={authFlow}
-        authStatus={authStatus}
         tr={tr}
-        onAuthorizeGitHub={handleAuthorizeGitHub}
+        onGitHubConnected={handleGitHubConnected}
         onSwitchGitHubAccount={handleSwitchGitHubAccount}
         onRepoChange={handleRepositoryLink}
         onRepoUnlink={handleRepositoryUnlink}
@@ -2568,11 +2342,8 @@ function RemoteRepositoryDialog({
   loading,
   error,
   action,
-  oauthFlow,
-  authFlow,
-  authStatus,
   tr,
-  onAuthorizeGitHub,
+  onGitHubConnected,
   onSwitchGitHubAccount,
   onRepoChange,
   onRepoUnlink,
@@ -2588,11 +2359,8 @@ function RemoteRepositoryDialog({
   loading: boolean;
   error: string;
   action: string | null;
-  oauthFlow: GitHubOAuthStartResponse | null;
-  authFlow: GitHubDeviceFlowStartResponse | null;
-  authStatus: string | null;
   tr: IssueTranslator;
-  onAuthorizeGitHub: () => void | Promise<void>;
+  onGitHubConnected: (account: GitHubAccount) => void | Promise<void>;
   onSwitchGitHubAccount: () => void | Promise<void>;
   onRepoChange: (repoOptionId: string) => void | Promise<void>;
   onRepoUnlink: () => void | Promise<void>;
@@ -2637,10 +2405,6 @@ function RemoteRepositoryDialog({
       : selectedRepoPrivate
         ? tr('issue.linkDialog.repo.visibility.private', 'private')
         : tr('issue.linkDialog.repo.visibility.public', 'public');
-  const authActionInProgress =
-    action === 'authorize-github' || action === 'switch-github-account';
-  const switchActionInProgress = action === 'switch-github-account';
-  const pendingStatus = tr('issue.linkDialog.auth.status.pending', 'pending');
 
   if (!open) return null;
 
@@ -2791,80 +2555,9 @@ function RemoteRepositoryDialog({
                           'Connect an account before selecting a repository.',
                         )}
                       </p>
-                      <button
-                        type="button"
-                        disabled={authActionInProgress}
-                        className="mt-7 inline-flex h-[52px] min-w-[262px] cursor-pointer items-center justify-center gap-[13px] rounded-[8px] border border-[rgba(120,129,233,0.45)] bg-[#606bdb] px-7 text-[22px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_8px_18px_rgba(0,0,0,0.2)] transition hover:bg-[#6c76e7] disabled:cursor-not-allowed disabled:opacity-70"
-                        onClick={() => void onAuthorizeGitHub()}
-                      >
-                        <Github aria-hidden="true" className="h-[22px] w-[22px]" />
-                        {switchActionInProgress
-                          ? tr('issue.linkDialog.auth.switching', 'Switching...')
-                          : action === 'authorize-github'
-                            ? tr('issue.linkDialog.auth.starting', 'Starting...')
-                            : tr(
-                                'issue.linkDialog.auth.authorize',
-                                'Authorize GitHub',
-                              )}
-                      </button>
-
-                      {oauthFlow && (
-                        <div className="mt-6 rounded-[12px] border border-[#2b2c31] bg-[#141416] p-4">
-                          <p className="text-[17px] font-semibold text-[#f8f8f9]">
-                            {tr(
-                              'issue.linkDialog.auth.completeInBrowser',
-                              'Complete authorization in your browser',
-                            )}
-                          </p>
-                          <p className="mt-2 text-[15px] text-[#a5a7af]">
-                            {tr('issue.linkDialog.auth.status', 'Status: {status}', {
-                              status: authStatus ?? pendingStatus,
-                            })}
-                          </p>
-                          <a
-                            href={oauthFlow.authorization_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-3 inline-flex h-[34px] items-center rounded-[7px] border border-[color-mix(in_srgb,var(--primary-hover)_42%,transparent)] bg-[var(--primary-tint)] px-3 text-[15px] font-semibold text-[var(--primary-hover)] transition hover:border-[var(--primary-hover)] hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)]"
-                          >
-                            {tr(
-                              'issue.linkDialog.auth.reopen',
-                              'Reopen GitHub authorization',
-                            )}
-                          </a>
-                        </div>
-                      )}
-
-                      {authFlow && (
-                        <div className="mt-6 rounded-[12px] border border-[#2b2c31] bg-[#141416] p-4">
-                          <p className="text-[17px] font-semibold text-[#f8f8f9]">
-                            {tr(
-                              'issue.linkDialog.auth.deviceCode',
-                              'Device fallback code: {code}',
-                              { code: authFlow.user_code },
-                            )}
-                          </p>
-                          <p className="mt-2 text-[15px] text-[#a5a7af]">
-                            {tr('issue.linkDialog.auth.status', 'Status: {status}', {
-                              status: authStatus ?? pendingStatus,
-                            })}
-                          </p>
-                          <a
-                            href={
-                              authFlow.verification_uri_complete ??
-                              authFlow.verification_uri
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-3 inline-flex h-[34px] items-center rounded-[7px] border border-[color-mix(in_srgb,var(--primary-hover)_42%,transparent)] bg-[var(--primary-tint)] px-3 text-[15px] font-semibold text-[var(--primary-hover)] transition hover:border-[var(--primary-hover)] hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)]"
-                          >
-                            {tr(
-                              'issue.linkDialog.auth.open',
-                              'Open GitHub authorization',
-                            )}
-                          </a>
-                        </div>
-                      )}
+                      <div className="mt-6 text-left">
+                        <GitHubConnectPanel onConnected={onGitHubConnected} />
+                      </div>
                     </div>
                   ) : (
                     <div className="space-y-4 rounded-[18px] border border-[#2b2c31] bg-[#18181a] p-5 shadow-[0_15px_30px_rgba(0,0,0,0.18)]">
@@ -3135,46 +2828,6 @@ function errorMessage(error: unknown) {
     }
   }
   return 'Request failed. Please try again.';
-}
-
-function openGitHubDeviceFlow(flow: GitHubDeviceFlowStartResponse) {
-  if (typeof window === 'undefined') return;
-  window.open(
-    flow.verification_uri_complete ?? flow.verification_uri,
-    '_blank',
-    'noopener,noreferrer',
-  );
-}
-
-function openBlankAuthWindow(): Window | null {
-  if (typeof window === 'undefined') return null;
-  return window.open('about:blank', '_blank');
-}
-
-function openGitHubOAuthFlow(
-  flow: GitHubOAuthStartResponse,
-  authWindow?: Window | null,
-): boolean {
-  if (typeof window === 'undefined') return false;
-  if (authWindow && !authWindow.closed) {
-    authWindow.opener = null;
-    authWindow.location.href = flow.authorization_url;
-    return true;
-  }
-  return Boolean(
-    window.open(flow.authorization_url, '_blank', 'noopener,noreferrer'),
-  );
-}
-
-export function githubOAuthPollDelay(value: number | null | undefined): number {
-  const delay = Number.isFinite(value) ? Number(value) : 2_000;
-  return Math.min(15_000, Math.max(1_000, delay));
-}
-
-export function shouldAutoFallbackToDevice(
-  result: GitHubOAuthStatusResponse,
-): boolean {
-  return result.status === 'error' && result.fallback_to_device;
 }
 
 export function markIssueIntegrationsAuthorized(

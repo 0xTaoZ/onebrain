@@ -1,5 +1,5 @@
 use anyhow::Error;
-use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
+use executors::profile::ExecutorProfileId;
 use serde::{Deserialize, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
@@ -35,6 +35,7 @@ pub enum ThemeMode {
 pub struct Config {
     pub config_version: String,
     pub theme: ThemeMode,
+    #[serde(deserialize_with = "super::deserialize_executor_profile")]
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
@@ -136,7 +137,7 @@ impl Default for Config {
         Self {
             config_version: "v7".to_string(),
             theme: ThemeMode::System,
-            executor_profile: ExecutorProfileId::new(BaseCodingAgent::OpenTeamsCli),
+            executor_profile: super::default_executor_profile(),
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
             github_login_acknowledged: false,

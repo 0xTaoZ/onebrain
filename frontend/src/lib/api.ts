@@ -51,13 +51,9 @@ import type {
   GitignoreTemplatesResponse,
   GitHubAccount,
   GitHubCreatePrResponse,
-  GitHubDeviceFlowPollResponse,
-  GitHubDeviceFlowStartResponse,
   GitHubErrorData,
   GitHubIssueDetail,
   GitHubIssueSummary,
-  GitHubOAuthStartResponse,
-  GitHubOAuthStatusResponse,
   GitHubOperationAudit,
   GitHubOperationResult,
   GitHubPrPreview,
@@ -2586,42 +2582,18 @@ const encodeConflictPath = (filePath: string): string =>
 // -----------------------------------------------------------------------------
 
 export const githubAuthApi = {
-  startOAuthFlow: async (): Promise<GitHubOAuthStartResponse> => {
-    const r = await makeRequest("/api/github/auth/oauth/start", {
-      method: "POST",
-    });
-    return handleApiResponse<GitHubOAuthStartResponse, GitHubErrorData>(r);
+  /** Connect with the account the GitHub CLI (`gh`) is signed in to. */
+  connectFromGhCli: async (): Promise<GitHubAccount> => {
+    const r = await makeRequest("/api/github/auth/gh-cli", { method: "POST" });
+    return handleApiResponse<GitHubAccount, GitHubErrorData>(r);
   },
-  getOAuthStatus: async (
-    flowId: string,
-  ): Promise<GitHubOAuthStatusResponse> => {
-    const r = await makeRequest(
-      `/api/github/auth/oauth/status${qs({ flow_id: flowId })}`,
-      { cache: "no-store" },
-    );
-    return handleApiResponse<GitHubOAuthStatusResponse, GitHubErrorData>(r);
-  },
-  cancelOAuthFlow: async (flowId: string): Promise<void> => {
-    const r = await makeRequest("/api/github/auth/oauth/cancel", {
+  /** Connect with a personal access token. */
+  connectWithToken: async (token: string): Promise<GitHubAccount> => {
+    const r = await makeRequest("/api/github/auth/token", {
       method: "POST",
-      body: jsonBody({ flow_id: flowId }),
+      body: jsonBody({ token }),
     });
-    return handleApiResponse<void, GitHubErrorData>(r);
-  },
-  startDeviceFlow: async (): Promise<GitHubDeviceFlowStartResponse> => {
-    const r = await makeRequest("/api/github/auth/device/start", {
-      method: "POST",
-    });
-    return handleApiResponse<GitHubDeviceFlowStartResponse, GitHubErrorData>(r);
-  },
-  pollDeviceFlow: async (
-    deviceCode: string,
-  ): Promise<GitHubDeviceFlowPollResponse> => {
-    const r = await makeRequest("/api/github/auth/device/poll", {
-      method: "POST",
-      body: jsonBody({ device_code: deviceCode }),
-    });
-    return handleApiResponse<GitHubDeviceFlowPollResponse, GitHubErrorData>(r);
+    return handleApiResponse<GitHubAccount, GitHubErrorData>(r);
   },
   getAccount: async (): Promise<GitHubAccount | null> => {
     const r = await makeRequest("/api/github/auth/account", {

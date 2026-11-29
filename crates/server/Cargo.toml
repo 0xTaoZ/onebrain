@@ -56,7 +56,6 @@ strum = "0.27.2"
 regex = "1"
 toml = "0.8"
 dirs = "6"
-jsonc-parser = { version = "0.29", features = ["serde"] }
 semver = "1"
 flate2 = "1.0"
 tar = "0.4"

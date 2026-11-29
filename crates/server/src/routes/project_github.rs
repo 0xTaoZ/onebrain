@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use services::services::{
     github::{
         audit::GitHubAuditService,
-        auth::{DeviceFlowGitHubAuthProvider, GitHubAuthProvider},
+        auth::{GitHubAuthProvider, LocalGitHubAuthProvider},
         issue::GitHubIssueService,
         operation_approval::GitHubOperationApprovalService,
         pr::{
@@ -307,8 +307,8 @@ async fn ensure_project(deployment: &DeploymentImpl, project_id: Uuid) -> Result
     Ok(())
 }
 
-fn github_auth_provider() -> Result<DeviceFlowGitHubAuthProvider, ApiError> {
-    DeviceFlowGitHubAuthProvider::from_env()
+fn github_auth_provider() -> Result<LocalGitHubAuthProvider, ApiError> {
+    LocalGitHubAuthProvider::from_env()
         .map_err(|err| ApiError::BadRequest(format!("GitHub auth setup failed: {err}")))
 }
 

@@ -27,9 +27,7 @@ impl Environment {
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct UserSystemInfo {
     pub config: Config,
-    pub analytics_user_id: String,
     pub deploy_mode: String,
-    pub login_status: LoginStatus,
     pub home_directory: String,
     #[serde(flatten)]
     pub profiles: ExecutorConfigs,
@@ -44,18 +42,9 @@ async fn get_user_system_info(
     State(deployment): State<DeploymentImpl>,
 ) -> ResponseJson<ApiResponse<UserSystemInfo>> {
     let config = deployment.config().read().await;
-    let login_status = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        deployment.get_login_status(),
-    )
-    .await
-    .unwrap_or(LoginStatus::LoggedOut);
-
     let user_system_info = UserSystemInfo {
         config: config.clone(),
-        analytics_user_id: deployment.user_id().to_string(),
         deploy_mode: super::version::detect_deploy_mode().to_string(),
-        login_status,
         home_directory: home_directory().to_string_lossy().to_string(),
         profiles: ExecutorConfigs::get_cached(),
         environment: Environment::new(),
@@ -92,10 +81,9 @@ async fn update_config(
             let mut config = deployment.config().write().await;
             *config = new_config.clone();
             drop(config);
-            deployment.set_analytics_enabled(new_config.analytics_enabled);
             apply_worktree_dir_config(&new_config);
 
-            // Track config events when fields transition from false → true and run side effects
+            // Run side effects for fields that transition from false → true
             handle_config_events(&deployment, &old_config, &new_config).await;
 
             ResponseJson(ApiResponse::success(new_config))
@@ -133,12 +121,7 @@ fn apply_worktree_dir_config(config: &Config) {
     ));
 }
 
-/// Track config events when fields transition from false → true
-async fn track_config_events(_deployment: &DeploymentImpl, _old: &Config, _new: &Config) {}
-
 async fn handle_config_events(deployment: &DeploymentImpl, old: &Config, new: &Config) {
-    track_config_events(deployment, old, new).await;
-
     if !old.disclaimer_acknowledged && new.disclaimer_acknowledged {
         // Spawn auto project setup as background task to avoid blocking config response
         let deployment_clone = deployment.clone();

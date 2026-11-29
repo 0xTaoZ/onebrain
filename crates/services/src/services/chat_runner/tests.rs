@@ -2929,7 +2929,7 @@ async fn exit_signal_preserves_authoritative_failure_reason() {
     let (exit_tx, exit_rx) = oneshot::channel();
     exit_tx
         .send(executors::executors::ExecutorExitResult::FailureWithError(
-            "OpenTeamsCli request timed out after 2400s without session activity".to_string(),
+            "Opencode request timed out after 2400s without session activity".to_string(),
         ))
         .expect("send exit signal");
 
@@ -2956,7 +2956,7 @@ async fn exit_signal_preserves_authoritative_failure_reason() {
     );
     assert_eq!(
         terminal_failure_reason.lock().await.as_deref(),
-        Some("OpenTeamsCli request timed out after 2400s without session activity")
+        Some("Opencode request timed out after 2400s without session activity")
     );
     assert!(!cleanup_path.exists());
 }

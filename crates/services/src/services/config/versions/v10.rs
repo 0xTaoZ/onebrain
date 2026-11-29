@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Error;
-use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
+use executors::profile::ExecutorProfileId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utils::{path::home_directory, text::sanitize_member_handle};
@@ -355,13 +355,13 @@ fn validate_stroke(stroke: &str) -> Result<(), ConfigError> {
 pub struct Config {
     pub config_version: String,
     pub theme: ThemeMode,
+    #[serde(deserialize_with = "super::deserialize_executor_profile")]
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
     pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
-    pub analytics_enabled: bool,
     pub workspace_dir: Option<String>,
     #[serde(default)]
     pub worktree_sessions_dir: Option<String>,
@@ -418,7 +418,6 @@ impl Config {
             notifications: old.notifications,
             editor: old.editor,
             github: old.github,
-            analytics_enabled: old.analytics_enabled,
             workspace_dir: old.workspace_dir,
             worktree_sessions_dir: old.worktree_sessions_dir,
             last_app_version: old.last_app_version,
@@ -486,13 +485,12 @@ impl Default for Config {
         Self {
             config_version: "v10".to_string(),
             theme: ThemeMode::Paper,
-            executor_profile: ExecutorProfileId::new(BaseCodingAgent::OpenTeamsCli),
+            executor_profile: super::default_executor_profile(),
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
             notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
-            analytics_enabled: true,
             workspace_dir: None,
             worktree_sessions_dir: None,
             last_app_version: None,

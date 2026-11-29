@@ -68,10 +68,6 @@ export const agentBrandMarks: Record<BaseCodingAgent, AgentBrandMark> = {
     logoMode: "mask",
     logoClassName: "h-8 w-8",
   },
-  OPEN_TEAMS_CLI: {
-    title: "OneBrain CLI",
-    logoSrc: "/logos/onebrain-logo.png",
-  },
   PI: {
     title: "Pi",
     logoSrc: "/logos/pi-logo.svg",

@@ -1,10 +1,7 @@
 pub mod agent_activity_stream;
 pub mod agent_runtime;
 pub mod agent_skill_policy;
-pub mod analytics;
-pub mod analytics_events;
 pub mod approvals;
-pub mod auth;
 pub mod brain;
 pub mod build_stats;
 pub mod chat;
@@ -12,7 +9,6 @@ pub mod chat_history_file;
 pub mod chat_runner;
 pub mod chat_runtime_outbox;
 pub mod cli_config;
-pub mod cli_manager;
 pub mod config;
 pub mod container;
 pub mod events;
@@ -27,13 +23,13 @@ pub use github::{
 };
 pub mod image;
 pub mod inbox;
+pub mod local_user;
 pub mod member_execution;
 pub mod member_scoped_mcp_migration;
 pub mod model_choice;
 pub use build_stats::{model_pricing_sync, project_stats, token_cost_stats};
 pub mod native_skills;
 pub mod notification;
-pub mod oauth_credentials;
 pub mod onboarding;
 pub mod output_validation;
 pub mod pi_models;
@@ -46,7 +42,6 @@ pub use project::{
 pub mod qa_repos;
 pub mod queued_message;
 pub mod quota;
-pub mod remote_client;
 pub mod repo;
 pub mod repo_integration;
 pub mod scheduler;
@@ -54,8 +49,8 @@ pub mod session_worktree;
 pub mod skill_registry;
 pub mod workflow;
 pub use workflow::{
-    workflow_analytics, workflow_compiler, workflow_iteration, workflow_loop_executor,
-    workflow_orchestrator, workflow_runtime, workflow_validator,
+    workflow_compiler, workflow_iteration, workflow_loop_executor, workflow_orchestrator,
+    workflow_runtime, workflow_validator,
 };
 pub mod workspace_change_capture;
 pub mod worktree_manager;

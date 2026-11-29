@@ -5,7 +5,6 @@ use crate::{DeploymentImpl, middleware};
 
 pub mod admin;
 pub mod agents;
-pub mod analytics;
 pub mod approvals;
 pub mod browser_lifecycle;
 pub mod build_stats;
@@ -60,7 +59,6 @@ pub(crate) fn application(deployment: DeploymentImpl) -> Router {
         .merge(onboarding::router())
         .merge(output_validation::router())
         .merge(version::router())
-        .merge(analytics::router())
         .merge(build_stats::router())
         .merge(inbox::router())
         .merge(admin::router())

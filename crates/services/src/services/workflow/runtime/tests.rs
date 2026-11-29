@@ -1703,7 +1703,7 @@ mod tests {
 
         let message = workflow_executor_signal_failure_message(
             "backend",
-            Some("OpenTeamsCli request timed out after 2400s without session activity"),
+            Some("Opencode request timed out after 2400s without session activity"),
             &history,
         );
 
@@ -1718,7 +1718,7 @@ mod tests {
         assert_eq!(payload["agent_name"], "backend");
         assert_eq!(
             detail.trim(),
-            "OpenTeamsCli request timed out after 2400s without session activity"
+            "Opencode request timed out after 2400s without session activity"
         );
         assert!(!message.contains("stale provider error"));
     }

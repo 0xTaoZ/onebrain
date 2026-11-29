@@ -342,3 +342,220 @@ async fn list_provider_models(
         Err(message) => ResponseJson(ApiResponse::error(&message)),
     }
 }
+
+async fn get_cli_config(
+    State(_deployment): State<DeploymentImpl>,
+) -> ResponseJson<ApiResponse<CliConfig>> {
+    let config = read_cli_config_from_disk().await;
+    ResponseJson(ApiResponse::success(mask_api_keys(config)))
+}
+
+/// Write CLI config to ~/.openteams/config.toml
+async fn update_cli_config(
+    State(_deployment): State<DeploymentImpl>,
+    Json(mut new_config): Json<CliConfig>,
+) -> ResponseJson<ApiResponse<CliConfig>> {
+    if let Ok(old_config) = try_read_cli_config_from_disk().await {
+        merge_masked_keys(&mut new_config, &old_config);
+    }
+
+    match write_cli_config_to_disk(&new_config).await {
+        Ok(_) => ResponseJson(ApiResponse::success(mask_api_keys(new_config))),
+        Err(e) => ResponseJson(ApiResponse::error(&format!(
+            "Failed to save CLI config: {}",
+            e
+        ))),
+    }
+}
+
+async fn sync_pi_models_explicitly(
+    State(_deployment): State<DeploymentImpl>,
+) -> ResponseJson<ApiResponse<PiModelsSyncResult>> {
+    match coordinate_pi_models_from_saved_config().await {
+        Ok(result) => ResponseJson(ApiResponse::success(result)),
+        Err(error) => {
+            tracing::warn!(error = %error, "Failed to synchronize Pi models");
+            ResponseJson(ApiResponse::error(&pi_sync_error_message(
+                &error.to_string(),
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+pub struct ProviderMutationWarning {
+    pub settings_saved: bool,
+    pub retry_available: bool,
+    pub retry_path: String,
+    pub failed_syncs: Vec<String>,
+    pub message: String,
+}
+
+fn pi_sync_warning(saved_action: &str) -> ProviderMutationWarning {
+    ProviderMutationWarning {
+        settings_saved: true,
+        retry_available: true,
+        retry_path: PI_MODELS_SYNC_RETRY_PATH.to_string(),
+        failed_syncs: vec!["pi_models".to_string()],
+        message: format!(
+            "Provider {saved_action}, but Pi model synchronization failed. The saved settings were not rolled back."
+        ),
+    }
+}
+
+fn pi_sync_error_message(error: &str) -> String {
+    format!(
+        "Failed to synchronize Pi models; the existing models file was preserved: {error}"
+    )
+}
+
+// ── Custom Providers CRUD ──────────────────────────────────────────
+
+/// GET /config/cli/custom-providers
+async fn list_custom_providers(
+    State(_deployment): State<DeploymentImpl>,
+) -> ResponseJson<ApiResponse<Vec<CustomProviderEntry>>> {
+    let config = read_cli_config_from_disk().await;
+    let providers: Vec<CustomProviderEntry> = config
+        .provider
+        .custom_providers
+        .unwrap_or_default()
+        .into_values()
+        .map(|mut p| {
+            mask_custom_provider_key(&mut p);
+            p
+        })
+        .collect();
+    ResponseJson(ApiResponse::success(providers))
+}
+
+/// POST /config/cli/custom-providers
+async fn create_custom_provider(
+    State(_deployment): State<DeploymentImpl>,
+    Json(entry): Json<CustomProviderEntry>,
+) -> ResponseJson<ApiResponse<CustomProviderEntry, ProviderMutationWarning>> {
+    if entry.id.is_empty() {
+        return ResponseJson(ApiResponse::error("Provider id cannot be empty"));
+    }
+
+    let mut config = read_cli_config_from_disk().await;
+    let providers = config
+        .provider
+        .custom_providers
+        .get_or_insert_with(HashMap::new);
+
+    if providers.contains_key(&entry.id) {
+        return ResponseJson(ApiResponse::error(&format!(
+            "Provider '{}' already exists",
+            entry.id
+        )));
+    }
+
+    providers.insert(entry.id.clone(), entry.clone());
+
+    if let Err(e) = write_cli_config_to_disk(&config).await {
+        return ResponseJson(ApiResponse::error(&format!("Failed to save config: {}", e)));
+    }
+
+    let pi_sync_error = synchronize_pi_models(&config).await.err();
+    if let Some(error) = &pi_sync_error {
+        tracing::warn!(error = %error, provider_id = %entry.id, "Provider saved but Pi model synchronization failed");
+    }
+
+    if pi_sync_error.is_some() {
+        return ResponseJson(ApiResponse::error_with_data(pi_sync_warning("saved")));
+    }
+
+    let mut masked = entry;
+    mask_custom_provider_key(&mut masked);
+    ResponseJson(ApiResponse::success(masked))
+}
+
+/// PUT /config/cli/custom-providers/{id}
+async fn update_custom_provider(
+    State(_deployment): State<DeploymentImpl>,
+    Path(id): Path<String>,
+    Json(mut entry): Json<CustomProviderEntry>,
+) -> ResponseJson<ApiResponse<CustomProviderEntry, ProviderMutationWarning>> {
+    entry.id = id.clone();
+
+    let mut config = read_cli_config_from_disk().await;
+    let providers = config
+        .provider
+        .custom_providers
+        .get_or_insert_with(HashMap::new);
+
+    if !providers.contains_key(&id) {
+        return ResponseJson(ApiResponse::error(&format!("Provider '{}' not found", id)));
+    }
+
+    // 如果 api_key 是掩码，保留旧值
+    if let Some(old) = providers.get(&id)
+        && let Some(ref new_key) = entry.options.api_key
+        && new_key.contains("***")
+    {
+        entry.options.api_key = old.options.api_key.clone();
+    }
+
+    providers.insert(id.clone(), entry.clone());
+
+    if let Err(e) = write_cli_config_to_disk(&config).await {
+        return ResponseJson(ApiResponse::error(&format!("Failed to save config: {}", e)));
+    }
+
+    let pi_sync_error = synchronize_pi_models(&config).await.err();
+    if let Some(error) = &pi_sync_error {
+        tracing::warn!(error = %error, provider_id = %id, "Provider saved but Pi model synchronization failed");
+    }
+
+    if pi_sync_error.is_some() {
+        return ResponseJson(ApiResponse::error_with_data(pi_sync_warning("saved")));
+    }
+
+    mask_custom_provider_key(&mut entry);
+    ResponseJson(ApiResponse::success(entry))
+}
+
+/// DELETE /config/cli/custom-providers/{id}
+async fn delete_custom_provider(
+    State(_deployment): State<DeploymentImpl>,
+    Path(id): Path<String>,
+) -> ResponseJson<ApiResponse<(), ProviderMutationWarning>> {
+    let mut config = read_cli_config_from_disk().await;
+    let providers = config
+        .provider
+        .custom_providers
+        .get_or_insert_with(HashMap::new);
+
+    if providers.remove(&id).is_none() {
+        return ResponseJson(ApiResponse::error(&format!("Provider '{}' not found", id)));
+    }
+
+    // 任务7：如果删除的是当前默认 Provider，自动回退到 anthropic
+    if config.provider.default == id {
+        config.provider.default = "anthropic".to_string();
+        config.model.default = CliConfig::default_config().model.default;
+    }
+
+    if let Err(e) = write_cli_config_to_disk(&config).await {
+        return ResponseJson(ApiResponse::error(&format!("Failed to save config: {}", e)));
+    }
+
+    let pi_sync_error = synchronize_pi_models(&config).await.err();
+    if let Some(error) = &pi_sync_error {
+        tracing::warn!(error = %error, provider_id = %id, "Provider deleted but Pi model synchronization failed");
+    }
+
+    if pi_sync_error.is_some() {
+        return ResponseJson(ApiResponse::error_with_data(pi_sync_warning("deleted")));
+    }
+
+    ResponseJson(ApiResponse::success(()))
+}
+
+fn mask_custom_provider_key(entry: &mut CustomProviderEntry) {
+    if let Some(ref key) = entry.options.api_key {
+        entry.options.api_key = Some(mask_key(key));
+    }
+}
+

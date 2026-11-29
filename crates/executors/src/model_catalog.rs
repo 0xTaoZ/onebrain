@@ -84,7 +84,7 @@ pub fn effort_is_supported(runner: &str, effort: &str) -> bool {
                 || matches!(effort.as_str(), "off" | "none" | "xhigh")
                 || effort.parse::<u32>().is_ok()
         }
-        "QWEN_CODE" | "KIMI_CODE" | "OPENCODE" | "OPENTEAMS_CLI" | "DROID" => !effort.is_empty(),
+        "QWEN_CODE" | "KIMI_CODE" | "OPENCODE" | "DROID" => !effort.is_empty(),
         _ => false,
     }
 }

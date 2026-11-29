@@ -33,8 +33,7 @@ use crate::{
     executors::{
         amp::Amp, claude::ClaudeCode, codex::Codex, copilot::Copilot, cursor::CursorAgent,
         deepseek_harness::DeepseekHarness, droid::Droid, gemini::Gemini, hermes::Hermes,
-        kimi::KimiCode, kiro::KiroCli, opencode::Opencode, openteams_cli::OpenTeamsCli, pi::Pi,
-        qoder::QoderCli, qwen::QwenCode,
+        kimi::KimiCode, kiro::KiroCli, opencode::Opencode, pi::Pi, qoder::QoderCli, qwen::QwenCode,
     },
     logs::utils::patch,
     mcp_config::{McpConfig, MemberMcpConfig},
@@ -58,7 +57,6 @@ pub mod hermes;
 pub mod kimi;
 pub mod kiro;
 pub mod opencode;
-pub mod openteams_cli;
 pub mod pi;
 #[cfg(feature = "qa-mode")]
 pub mod qa_mock;
@@ -167,7 +165,6 @@ pub enum CodingAgent {
     Gemini,
     Codex,
     Opencode,
-    OpenTeamsCli,
     #[serde(alias = "CURSOR")]
     #[strum_discriminants(serde(alias = "CURSOR"))]
     #[strum_discriminants(strum(serialize = "CURSOR", serialize = "CURSOR_AGENT"))]
@@ -230,14 +227,6 @@ impl CodingAgent {
                 self.preconfigured_mcp(),
                 false,
             ),
-            Self::OpenTeamsCli(_) => McpConfig::new(
-                vec!["mcp".to_string()],
-                serde_json::json!({
-                    "mcp": {}
-                }),
-                self.preconfigured_mcp(),
-                false,
-            ),
             Self::Droid(_) => McpConfig::new(
                 vec!["mcpServers".to_string()],
                 serde_json::json!({
@@ -275,7 +264,7 @@ impl CodingAgent {
                 BaseAgentCapability::SessionFork,
                 BaseAgentCapability::ContextUsage,
             ],
-            Self::Opencode(_) | Self::OpenTeamsCli(_) => vec![
+            Self::Opencode(_) => vec![
                 BaseAgentCapability::SessionFork,
                 BaseAgentCapability::ContextUsage,
             ],

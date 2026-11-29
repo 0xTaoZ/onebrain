@@ -18,7 +18,6 @@ use uuid::Uuid;
 use super::{
     super::{
         chat_runner::ChatRunner,
-        workflow_analytics,
         workflow_runtime::{SummaryPayload, WorkflowRuntimeError, parse_summary_payload},
     },
     OrchestratorError, ResolvedTranscriptAction, WorkflowOrchestrator,
@@ -209,14 +208,6 @@ impl WorkflowOrchestrator {
         );
         let updated_transcript =
             WorkflowTranscript::update_meta_json(pool, transcript.id, &updated_meta_json).await?;
-
-        workflow_analytics::track_approval_resolved(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            step.id,
-            resolved_action,
-        );
 
         let decision_notice = if let Some(input_text) = input_text.as_deref() {
             input_text.to_string()

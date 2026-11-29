@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Offline local-HTTP server for the OPENCODE and OPEN_TEAMS_CLI runners.
+ * Offline local-HTTP server for the OPENCODE runner.
  *
- * The production executor launches `opencode serve --hostname 127.0.0.1 --port 0`
- * (or the OpenTeams CLI equivalent), parses the listening URL from stdout, and
- * then drives the run over the OpenCode HTTP SDK. This fixture is that server;
- * it only replaces the external CLI protocol.
+ * The production executor launches `opencode serve --hostname 127.0.0.1 --port 0`,
+ * parses the listening URL from stdout, and then drives the run over the
+ * OpenCode HTTP SDK. This fixture is that server; it only replaces the
+ * external CLI protocol.
  *
  * Endpoints implemented for the production SDK client:
  *   GET  /global/health                    -> healthy + version
@@ -16,8 +16,8 @@
  *   GET  /config, /mcp, /command, /agent  -> inert defaults
  *
  * MCP isolation carrier: the production adapter pins the frozen member config
- * in OPENCODE_CONFIG_CONTENT or OPENTEAMS_CONFIG_CONTENT (and mirrors it
- * through XDG_CONFIG_HOME plus its runner-specific project-config guard).
+ * in OPENCODE_CONFIG_CONTENT (and mirrors it through XDG_CONFIG_HOME plus
+ * OPENCODE_DISABLE_PROJECT_CONFIG).
  * This fixture parses that content, spawns each configured stdio MCP server (the local offline
  * mcp-server), performs initialize + tools/list, and records every server it
  * connected to.
@@ -25,7 +25,7 @@
  * Per-run control environment:
  *   FAKE_HTTP_PROTOCOL_LOG   - JSONL protocol log (redacted of the fake secret)
  *   FAKE_HTTP_FAKE_SECRET    - fixed fake secret used by redaction assertions
- *   FAKE_HTTP_RUNNER         - "opencode" | "openteams-cli"
+ *   FAKE_HTTP_RUNNER         - runner name recorded in the protocol log ("opencode")
  *   FAKE_HTTP_VERSION        - version reported by /global/health
  *   FAKE_HTTP_HANG=1         - never send session.idle (cancel testing)
  *   FAKE_HTTP_FAIL=1         - fail the session with a session.error event
@@ -44,7 +44,7 @@ const hangMode = process.env.FAKE_HTTP_HANG === "1";
 const failMode = process.env.FAKE_HTTP_FAIL === "1";
 const noMcpMode = process.env.FAKE_HTTP_NO_MCP === "1";
 const version = process.env.FAKE_HTTP_VERSION || "1.17.18";
-const configContent = process.env.OPENCODE_CONFIG_CONTENT || process.env.OPENTEAMS_CONFIG_CONTENT || "";
+const configContent = process.env.OPENCODE_CONFIG_CONTENT || "";
 const nodeBin = process.env.FAKE_HTTP_STDIO_MCP_COMMAND || "node";
 
 function redact(value) {
@@ -69,7 +69,6 @@ function parseConfigMcp() {
       event: "config_content_read",
       mcp_server_names: Object.keys(servers),
       has_project_config_disabled: process.env.OPENCODE_DISABLE_PROJECT_CONFIG === "true",
-      has_openteams_project_config_disabled: process.env.OPENTEAMS_DISABLE_PROJECT_CONFIG === "true",
       xdg_config_home: process.env.XDG_CONFIG_HOME || "",
     });
     return servers;

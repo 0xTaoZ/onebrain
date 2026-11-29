@@ -394,36 +394,6 @@ export interface GitHubAccount {
   connected_at: string;
 }
 
-export interface GitHubDeviceFlowStartResponse {
-  device_code: string;
-  user_code: string;
-  verification_uri: string;
-  verification_uri_complete: string | null;
-  expires_in: number;
-  interval: number;
-}
-
-export interface GitHubDeviceFlowPollResponse {
-  status: 'pending' | 'slow_down' | 'authorized' | 'expired' | 'denied' | 'error';
-  account: GitHubAccount | null;
-  error: GitHubErrorData | string | null;
-}
-
-export interface GitHubOAuthStartResponse {
-  flow_id: string;
-  authorization_url: string;
-  expires_at: string;
-  poll_after_ms: number;
-}
-
-export interface GitHubOAuthStatusResponse {
-  status: 'pending' | 'authorized' | 'expired' | 'denied' | 'error';
-  account: GitHubAccount | null;
-  error: string | null;
-  retry_after_ms: number | null;
-  fallback_to_device: boolean;
-}
-
 export interface GitHubRepositorySummary {
   id: number | string;
   node_id: string;
@@ -1690,20 +1660,6 @@ export interface CustomProviderProbeResponse {
   message: string | null;
 }
 
-export interface SyncToCliRequest {
-  force?: boolean;
-}
-
-export interface SyncToCliResponse {
-  status: string;
-  message: string | null;
-}
-
-export interface RestartCliResponse {
-  status: string;
-  message: string | null;
-}
-
 // ----- Filesystem / Workspace ------------------------------------------------
 
 export interface DirectoryEntry {
@@ -1790,7 +1746,6 @@ export interface Config {
     | 'px16'
     | 'px18';
   keyboard_shortcuts: KeyboardShortcutsConfig;
-  analytics_enabled: boolean;
   workspace_dir: string | null;
   worktree_sessions_dir: string | null;
   // The remaining backend fields are preserved verbatim for round-trip safety.
@@ -1824,7 +1779,6 @@ export type LoginStatus =
 
 export interface UserSystemInfo {
   config: Config;
-  analytics_user_id: string;
   deploy_mode: string;
   login_status: LoginStatus;
   home_directory: string;

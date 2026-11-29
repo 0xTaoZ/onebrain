@@ -50,7 +50,7 @@ test('desktop and signed release builds preserve the styled DMG template', () =>
     /style-dmg\.mjs --all/
   );
 
-  for (const workflowName of ['desktop-build.yml', 'pre-release.yml']) {
+  for (const workflowName of ['desktop-build.yml']) {
     const workflow = readFileSync(
       join(root, '.github', 'workflows', workflowName),
       'utf8'

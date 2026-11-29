@@ -2872,11 +2872,11 @@ fn commit_with_default_identity(workspace_path: &Path, message: &str) -> Result<
     let mut args = Vec::<OsString>::new();
     if cfg.get_string("user.name").is_err() {
         args.push("-c".into());
-        args.push("user.name=openteams".into());
+        args.push("user.name=OneBrain Rooms".into());
     }
     if cfg.get_string("user.email").is_err() {
         args.push("-c".into());
-        args.push("user.email=noreply@openteams.com".into());
+        args.push("user.email=noreply@onebrain-rooms.local".into());
     }
     args.push("commit".into());
     args.push("-m".into());

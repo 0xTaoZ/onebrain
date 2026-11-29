@@ -22,10 +22,9 @@ use db::models::{
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use services::services::{
-    chat::{ChatAttachmentMeta, emit_user_message_workflow_analytics},
+    chat::ChatAttachmentMeta,
     queued_message::QueuedMessage,
     workflow::{
-        workflow_analytics,
         workflow_orchestrator::{
             WorkflowOrchestrator, workflow_agent_name_lookup, workflow_plan_agent_id,
         },
@@ -276,18 +275,6 @@ pub async fn create_message(
         .await?;
     let message = result.message;
 
-    if result.created {
-        emit_user_message_workflow_analytics(
-            workflow_analytics::analytics_if_enabled(
-                deployment.analytics().as_ref(),
-                deployment.analytics_enabled(),
-            ),
-            session.id,
-            Some(deployment.user_id()),
-            &message,
-        );
-    }
-
     let runtime =
         build_session_runtime_snapshot(&deployment, &session, false, Some(&message)).await?;
 
@@ -495,17 +482,7 @@ pub async fn upload_message_attachments(
     };
     let message = result.message;
 
-    if result.created {
-        emit_user_message_workflow_analytics(
-            workflow_analytics::analytics_if_enabled(
-                deployment.analytics().as_ref(),
-                deployment.analytics_enabled(),
-            ),
-            session.id,
-            Some(deployment.user_id()),
-            &message,
-        );
-    } else {
+    if !result.created {
         let unused_storage_dir = attachment_storage_dir(session.id, message_id);
         if let Err(error) = fs::remove_dir_all(&unused_storage_dir).await
             && error.kind() != std::io::ErrorKind::NotFound

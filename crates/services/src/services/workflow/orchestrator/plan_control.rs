@@ -26,7 +26,6 @@ use super::{
     super::{
         chat,
         chat_runner::ChatRunner,
-        workflow_analytics,
         workflow_compiler::WorkflowCompiler,
         workflow_loop_executor::LoopExecutor,
         workflow_runtime::{
@@ -91,13 +90,6 @@ impl WorkflowOrchestrator {
             Uuid::new_v4(),
         )
         .await?;
-
-        workflow_analytics::track_plan_generated(
-            chat_runner.analytics_service(),
-            session.id,
-            Some(plan.id),
-            true,
-        );
 
         // Build preview projection
         let session_agents = ChatSessionAgent::find_all_for_session(pool, session.id).await?;
@@ -507,13 +499,6 @@ impl WorkflowOrchestrator {
         )
         .await?;
 
-        workflow_analytics::track_plan_executed(
-            chat_runner.analytics_service(),
-            plan.session_id,
-            plan.id,
-            bootstrap.execution.id,
-        );
-
         if let Some(card_msg_id) = plan.workflow_card_message_id {
             let execution = WorkflowExecution::update_workflow_card_message_id(
                 pool,
@@ -737,7 +722,7 @@ impl WorkflowOrchestrator {
         let waiting_execution = if execution.status == WorkflowExecutionStatus::Waiting {
             execution.clone()
         } else {
-            let transitioned = reducer::transition_execution_with_context(
+            reducer::transition_execution_with_context(
                 pool,
                 &execution,
                 WorkflowExecutionStatus::Waiting,
@@ -745,42 +730,11 @@ impl WorkflowOrchestrator {
                 Some(REASON),
             )
             .await?
-            .entity;
-            workflow_analytics::track_execution_state_changed(
-                chat_runner.analytics_service(),
-                execution.session_id,
-                execution.id,
-                execution.plan_id,
-                &to_workflow_wire_value(&execution.status),
-                &to_workflow_wire_value(&transitioned.status),
-                None,
-            );
-            transitioned
+            .entity
         };
 
         for step in &steps {
-            if let Some(transitioned) =
-                reducer::force_complete_step(pool, &waiting_execution, step, REASON).await?
-            {
-                let duration_ms = transitioned.entity.started_at.and_then(|started| {
-                    transitioned
-                        .entity
-                        .completed_at
-                        .map(|completed| (completed - started).num_milliseconds())
-                });
-                workflow_analytics::track_step_state_changed(
-                    chat_runner.analytics_service(),
-                    waiting_execution.session_id,
-                    waiting_execution.id,
-                    waiting_execution.plan_id,
-                    step.id,
-                    transitioned.entity.retry_count,
-                    &to_workflow_wire_value(&step.status),
-                    "completed",
-                    None,
-                    duration_ms,
-                );
-            }
+            reducer::force_complete_step(pool, &waiting_execution, step, REASON).await?;
         }
 
         for workflow_loop in WorkflowLoop::find_by_execution(pool, execution.id).await? {
@@ -966,14 +920,6 @@ impl WorkflowOrchestrator {
             WorkflowStepStatus::WaitingInput => false,
             _ => false,
         };
-
-        workflow_analytics::track_runner_interrupted(
-            chat_runner.analytics_service(),
-            execution.session_id,
-            execution.id,
-            step_id,
-            "user",
-        );
 
         if wait_for_runtime_ack {
             return Ok(interrupt_requested);

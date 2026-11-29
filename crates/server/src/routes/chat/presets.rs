@@ -16,12 +16,9 @@ use executors::{
     profile::{ExecutorConfigs, ExecutorProfileId, canonical_variant_key},
 };
 use serde::{Deserialize, Serialize};
-use services::services::{
-    analytics_events::{AnalyticsEvent, AnalyticsEventPayload, AnalyticsProjector},
-    config::{
-        ChatMemberPreset, ChatPresetsConfig, ChatTeamPreset, ChatTeamTemplateTier,
-        ChatWorkflowStep, Config, TeamTemplateCatalogService,
-    },
+use services::services::config::{
+    ChatMemberPreset, ChatPresetsConfig, ChatTeamPreset, ChatTeamTemplateTier, ChatWorkflowStep,
+    Config, TeamTemplateCatalogService,
 };
 use sqlx::{FromRow, types::Json as SqlxJson};
 use ts_rs::TS;
@@ -298,22 +295,6 @@ pub async fn create_preset_snapshot(
         overwrite_strategy = requested_overwrite_strategy.as_str(),
         "created chat preset snapshot"
     );
-    let analytics_projector = AnalyticsProjector::new(
-        &deployment.db().pool,
-        deployment.analytics().as_ref(),
-        deployment.analytics_enabled(),
-    );
-    analytics_projector
-        .record_or_warn(
-            AnalyticsEvent::new(AnalyticsEventPayload::PresetSnapshotCreated {
-                member_count: response.team.members.len().min(u32::MAX as usize) as u32,
-                overwritten: response.overwritten,
-                overwrite_strategy: requested_overwrite_strategy.as_str().to_string(),
-            })
-            .with_session(session.id),
-        )
-        .await;
-
     Ok(ResponseJson(ApiResponse::success(response)))
 }
 

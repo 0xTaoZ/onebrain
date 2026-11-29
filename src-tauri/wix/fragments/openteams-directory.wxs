@@ -81,7 +81,7 @@
       Directory="INSTALLDIR"
       Execute="deferred"
       Impersonate="no"
-      ExeCommand="powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference = 'SilentlyContinue'; $targets = @((Join-Path '[INSTALLDIR]' 'openteams.exe'), (Join-Path '[INSTALLDIR]' 'openteams-cli.exe'), (Join-Path '[INSTALLDIR]' 'server.exe')) | ForEach-Object { try { [System.IO.Path]::GetFullPath($_) } catch { $_ } }; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($targets -contains $_.ExecutablePath) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 750; foreach ($target in $targets) { if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue } }&quot;"
+      ExeCommand="powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference = 'SilentlyContinue'; $targets = @((Join-Path '[INSTALLDIR]' 'openteams.exe'), (Join-Path '[INSTALLDIR]' 'server.exe')) | ForEach-Object { try { [System.IO.Path]::GetFullPath($_) } catch { $_ } }; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($targets -contains $_.ExecutablePath) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 750; foreach ($target in $targets) { if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue } }&quot;"
       Return="ignore"
     />
 

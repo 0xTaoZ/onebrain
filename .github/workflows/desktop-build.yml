@@ -33,9 +33,6 @@ env:
   CARGO_TERM_COLOR: always
   ENABLE_MACOS_DMG: "true"
   ENABLE_LINUX_APPIMAGE_UPDATER: ${{ vars.ENABLE_LINUX_APPIMAGE_UPDATER == 'true' }}
-  POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
-  POSTHOG_API_ENDPOINT: ${{ secrets.POSTHOG_API_ENDPOINT }}
-  OPENTEAMS_GITHUB_CLIENT_ID: ${{ vars.OPENTEAMS_GITHUB_CLIENT_ID }}
 
 jobs:
   tauri-build:
@@ -48,15 +45,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Validate GitHub OAuth Client ID
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${OPENTEAMS_GITHUB_CLIENT_ID:-}" ]; then
-            echo "::error::Missing GitHub Actions Repository Variable: OPENTEAMS_GITHUB_CLIENT_ID"
-            exit 1
-          fi
 
       - name: Resolve artifact metadata
         id: artifact_meta
@@ -117,17 +105,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
-
-      - name: Validate desktop PostHog build secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-          for key in POSTHOG_API_KEY POSTHOG_API_ENDPOINT; do
-            if [ -z "${!key:-}" ]; then
-              echo "::error::Missing GitHub Secret-backed desktop build env: $key"
-              exit 1
-            fi
-          done
 
       - name: Prepare Tauri updater signing key
         shell: bash

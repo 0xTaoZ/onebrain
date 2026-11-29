@@ -275,13 +275,6 @@
         }
       }
     },
-    "OPEN_TEAMS_CLI": {
-      "DEFAULT": {
-        "OPEN_TEAMS_CLI": {
-          "auto_approve": true
-        }
-      }
-    },
     "QWEN_CODE": {
       "DEFAULT": {
         "QWEN_CODE": {}

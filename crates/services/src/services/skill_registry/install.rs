@@ -43,82 +43,17 @@ pub async fn install_skill_from_registry(
 /// * `target_agents` - Optional list of target agent IDs. If None or empty, installs to all agents.
 pub async fn install_skill_files_to_global_directory(
     skill: &RemoteSkillPackage,
-    registry_url: Option<&str>,
+    _registry_url: Option<&str>,
     target_agents: Option<&[String]>,
 ) -> Result<usize, SkillInstallError> {
-    let client = SkillRegistryClient::new(registry_url.map(String::from));
-
-    // Try to get file list from registry
-    match client.get_skill_files(&skill.id).await {
-        Ok(download_response) => {
-            if download_response.files.is_empty() {
-                return Err(SkillInstallError::DownloadFailed(format!(
-                    "Registry returned zero files for skill: {}",
-                    skill.id
-                )));
-            }
-
-            let home_dir = resolve_home_dir()?;
-            let app_data = openteams_app_data_dir();
-            let slug = slugify_skill_name(&skill.name);
-            let staging_dir = skill_staging_dir(&slug, &app_data);
-            let mut files_downloaded = 0;
-
-            let write_result = async {
-                tokio::fs::create_dir_all(&staging_dir).await?;
-                for file_info in &download_response.files {
-                    let relative_path = sanitize_skill_relative_path(&file_info.path)?;
-                    let content = client
-                        .download_file(&file_info.download_url)
-                        .await
-                        .map_err(|e| SkillInstallError::DownloadFailed(e.to_string()))?;
-                    let file_path = staging_dir.join(&relative_path);
-                    if let Some(parent) = file_path.parent() {
-                        tokio::fs::create_dir_all(parent).await?;
-                    }
-                    tokio::fs::write(&file_path, &content)
-                        .await
-                        .map_err(|e| SkillInstallError::SaveFailed(e.to_string()))?;
-                    files_downloaded += 1;
-                }
-                Ok::<(), SkillInstallError>(())
-            }
-            .await;
-
-            if let Err(err) = write_result {
-                let _ = tokio::fs::remove_dir_all(&staging_dir).await;
-                return Err(err);
-            }
-
-            let real_data_dir = replace_skill_data_dir(&slug, &staging_dir, &app_data).await?;
-            link_skill_data_to_agent_roots(
-                &skill.name,
-                &real_data_dir,
-                &home_dir,
-                &app_data,
-                target_agents,
-            )
-            .await?;
-
-            Ok(files_downloaded)
-        }
-        Err(e) => {
-            // Remote registry failed, try embedded assets as fallback
-            tracing::warn!(
-                skill_id = %skill.id,
-                error = %e,
-                "Remote registry unavailable, falling back to embedded skill files"
-            );
-
-            if has_embedded_skill_files(&skill.name) {
-                install_skill_files_from_embedded(skill, target_agents).await
-            } else {
-                Err(SkillInstallError::DownloadFailed(format!(
-                    "Remote registry failed and no embedded files available for skill: {}",
-                    skill.name
-                )))
-            }
-        }
+    // Skills ship with the app; there is no remote registry to download from.
+    if has_embedded_skill_files(&skill.name) {
+        install_skill_files_from_embedded(skill, target_agents).await
+    } else {
+        Err(SkillInstallError::DownloadFailed(format!(
+            "No bundled files for skill: {}",
+            skill.name
+        )))
     }
 }
 

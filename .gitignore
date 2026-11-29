@@ -4,7 +4,6 @@ target/
 src-tauri/target/
 src-tauri/bin/
 binaries/
-openteams-cli/binaries/
 **/dist/
 .claude/
 .kiro/
@@ -84,8 +83,6 @@ build-npm-package-codesign.sh
 
 openteams-*.tgz
 openteams-web-*.tgz
-openteams-cli-*.tgz
-npx/*/*.tgz
 
 # Development ports file
 .dev-ports.json

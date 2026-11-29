@@ -67,14 +67,6 @@ pub struct ChatAttachmentMeta {
     pub relative_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MessageAnalyticsMetrics {
-    pub message_length_bucket: &'static str,
-    pub mention_count: usize,
-    pub attachment_count: usize,
-    pub attachment_total_size_bytes: u64,
-}
-
 /// Context with LLM-compressed summary message included
 pub struct CompactedContext {
     /// The compacted messages (summary + recent messages)

@@ -32,10 +32,7 @@ use regex::Regex;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use services::services::{
-    analytics_events::{AnalyticsEvent, AnalyticsEventPayload, AnalyticsProjector},
-    chat::create_session_with_project_members,
-    session_worktree::SessionWorktreeService,
-    workflow::workflow_analytics,
+    chat::create_session_with_project_members, session_worktree::SessionWorktreeService,
 };
 use sqlx::FromRow;
 use ts_rs::TS;

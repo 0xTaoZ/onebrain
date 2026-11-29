@@ -33,6 +33,30 @@ pub fn canonical_variant_key<S: AsRef<str>>(raw: S) -> String {
     }
 }
 
+/// Deserializes a map keyed by executor, skipping entries whose key names an executor
+/// this build does not ship (for example a removed runtime), so stored files written by
+/// older versions keep loading. Values of known executors are still parsed strictly.
+pub fn deserialize_known_executor_map<'de, D, V>(
+    de: D,
+) -> Result<HashMap<BaseCodingAgent, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: serde::de::DeserializeOwned,
+{
+    let raw = HashMap::<String, serde_json::Value>::deserialize(de)?;
+    let mut map = HashMap::with_capacity(raw.len());
+    for (key, value) in raw {
+        let Ok(executor) = BaseCodingAgent::deserialize(serde_json::Value::String(key.clone()))
+        else {
+            tracing::warn!(executor = %key, "Skipping unsupported executor entry");
+            continue;
+        };
+        let value = V::deserialize(value).map_err(D::Error::custom)?;
+        map.insert(executor, value);
+    }
+    Ok(map)
+}
+
 #[derive(Error, Debug)]
 pub enum ProfileError {
     #[error("Built-in executor '{executor}' cannot be deleted")]
@@ -178,6 +202,7 @@ impl ExecutorConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
 pub struct ExecutorConfigs {
+    #[serde(deserialize_with = "deserialize_known_executor_map")]
     pub executors: HashMap<BaseCodingAgent, ExecutorConfig>,
 }
 
@@ -553,6 +578,40 @@ mod tests {
         kimi::KimiCode,
         pi::Pi,
     };
+
+    #[test]
+    fn user_profiles_skip_removed_executors_and_keep_known_ones() {
+        let profiles: ExecutorConfigs = serde_json::from_value(serde_json::json!({
+            "executors": {
+                "OPEN_TEAMS_CLI": {
+                    "DEFAULT": { "OPEN_TEAMS_CLI": { "auto_approve": true } }
+                },
+                "CURSOR": {
+                    "DEFAULT": { "CURSOR_AGENT": {} }
+                },
+                "CODEX": {
+                    "DEFAULT": { "CODEX": { "model": "gpt-6-astra" } }
+                }
+            }
+        }))
+        .expect("removed executors must not fail the whole profiles file");
+
+        assert_eq!(profiles.executors.len(), 2);
+        assert!(profiles.executors.contains_key(&BaseCodingAgent::Codex));
+        assert!(
+            profiles
+                .executors
+                .contains_key(&BaseCodingAgent::CursorAgent)
+        );
+    }
+
+    #[test]
+    fn user_profiles_still_reject_invalid_config_for_known_executor() {
+        let result = serde_json::from_value::<ExecutorConfigs>(serde_json::json!({
+            "executors": { "CODEX": { "DEFAULT": { "NOT_AN_EXECUTOR": {} } } }
+        }));
+        assert!(result.is_err());
+    }
 
     #[test]
     fn default_profiles_include_strongly_typed_pi() {

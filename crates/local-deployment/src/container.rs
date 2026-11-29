@@ -20,7 +20,6 @@ use futures::stream::BoxStream;
 use git::GitService;
 use json_patch::Patch;
 use services::services::{
-    analytics::AnalyticsContext,
     approvals::Approvals,
     config::Config,
     container::{ContainerError, ContainerService},
@@ -46,7 +45,6 @@ impl LocalContainerService {
         _config: Arc<RwLock<Config>>,
         git: GitService,
         _image: ImageService,
-        _analytics_ctx: Option<AnalyticsContext>,
         _approvals: Approvals,
         _queued_message_service: QueuedMessageService,
     ) -> Self {

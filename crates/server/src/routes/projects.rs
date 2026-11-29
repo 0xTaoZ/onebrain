@@ -30,7 +30,6 @@ use services::services::{
         ProjectDetail,
         member::{ProjectMemberService, ProjectMemberUpdateInput},
     },
-    workflow::workflow_analytics,
 };
 use ts_rs::TS;
 use utils::response::ApiResponse;
@@ -562,15 +561,6 @@ pub async fn create_project_session(
         Uuid::new_v4(),
     )
     .await?;
-
-    workflow_analytics::track_session_created(
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        session.id,
-        Some(deployment.user_id()),
-    );
 
     Ok(ResponseJson(ApiResponse::success(session)))
 }

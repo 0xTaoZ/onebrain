@@ -19,22 +19,16 @@ use axum::{
 use deployment::{Deployment, DeploymentError};
 use executors::{
     executors::{
-        AvailabilityInfo, BaseAgentCapability, BaseCodingAgent, CodingAgent,
-        StandardCodingAgentExecutor,
+        AvailabilityInfo, BaseAgentCapability, BaseCodingAgent, StandardCodingAgentExecutor,
     },
     mcp_config::{McpConfig, PRECONFIGURED_MCP_SERVERS},
-    model_sync::with_model,
-    profile::{ExecutorConfigs, ExecutorProfileId, canonical_variant_key},
+    profile::{ExecutorConfigs, ExecutorProfileId},
 };
-use jsonc_parser::ParseOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use services::services::{
-    agent_runtime::reconcile_runtime_model_discovery,
     cli_config::{
-        CliConfig, CustomProviderEntry, CustomProviderOptions, OllamaConfig, OpenTeamsCliConfig,
-        OpenTeamsCliProviderConfig, OpenTeamsCliProviderOptions, ProviderCredentials,
-        normalize_custom_provider_entries, normalized_custom_provider_npm,
+        CliConfig, CustomProviderEntry, CustomProviderOptions, normalize_custom_provider_entries,
     },
     config::{
         Config, SoundFile,
@@ -52,7 +46,6 @@ use tokio::fs;
 use ts_rs::TS;
 use url::{Host, Url};
 use utils::{
-    api::oauth::LoginStatus,
     assets::config_path,
     log_msg::LogMsg,
     path::{expand_tilde, home_directory},
@@ -71,10 +64,6 @@ pub fn router() -> Router<DeploymentImpl> {
             put(update_config).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
         .route("/config/cli", get(get_cli_config).put(update_cli_config))
-        .route(
-            "/config/cli/sync-to-cli",
-            post(sync_cli_config_to_openteams_cli),
-        )
         .route(
             "/config/cli/pi-models/sync",
             post(sync_pi_models_explicitly),
@@ -104,7 +93,6 @@ pub fn router() -> Router<DeploymentImpl> {
             "/config/cli/custom-providers/{id}",
             put(update_custom_provider).delete(delete_custom_provider),
         )
-        .route("/config/cli/restart-service", post(restart_cli_service))
         .route("/sounds/{sound}", get(get_sound))
         .route("/member-mcp-catalog", get(get_member_mcp_catalog))
         .route("/profiles", get(get_profiles).put(update_profiles))
@@ -120,7 +108,6 @@ pub fn router() -> Router<DeploymentImpl> {
 }
 
 include!("system.rs");
-include!("cli.rs");
 include!("providers.rs");
 include!("validation.rs");
 include!("tests.rs");
