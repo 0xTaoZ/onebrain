@@ -5,7 +5,7 @@ use deployment::{Deployment, DeploymentError};
 use server::{DeploymentImpl, npx_browser_lifecycle, parent_watch, routes};
 use services::services::{
     build_stats::model_pricing_sync::ModelPricingSyncService,
-    config::{TeamTemplateCatalogService, TeamTemplateCatalogSyncResult, load_config_from_file},
+    config::{TeamTemplateCatalogService, TeamTemplateCatalogSyncResult},
     container::ContainerService,
     member_scoped_mcp_migration::run_member_scoped_mcp_migration,
     output_validation::{OUTPUT_VALIDATION_ROUTE, configure_output_validation_url},
@@ -19,7 +19,6 @@ use utils::{
     assets::{asset_dir, config_path},
     browser::open_browser,
     port_file::write_port_file,
-    sentry::{self as sentry_utils, SentrySource, sentry_layer},
 };
 
 #[derive(Debug, Error)]
@@ -57,11 +56,6 @@ async fn main() -> Result<(), OpenTeamsError> {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("Failed to install rustls crypto provider");
-
-    let startup_config = load_config_from_file(&config_path().to_path_buf()).await;
-    if startup_config.error_reporting_enabled {
-        sentry_utils::init_once(SentrySource::Backend);
-    }
 
     let default_log_level = if cfg!(debug_assertions) {
         "info"
@@ -114,7 +108,6 @@ async fn main() -> Result<(), OpenTeamsError> {
     tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer().with_filter(env_filter))
         .with(file_log_layer)
-        .with(sentry_layer())
         .init();
 
     if let Some(log_dir) = &file_log_dir {

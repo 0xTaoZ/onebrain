@@ -63,9 +63,7 @@ type NotificationConfigField =
   | 'sound_file'
   | 'inbox_sources';
 
-type PrivacySettingField =
-  | 'analytics_enabled'
-  | 'error_reporting_enabled';
+type PrivacySettingField = 'analytics_enabled';
 
 const trimTrailingPathSeparators = (path: string): string =>
   path.replace(/[\\/]+$/, '');
@@ -391,8 +389,6 @@ export const SettingsWorkspace: React.FC = () => {
   const notificationSettingsDisabled =
     !configAsync.data || Boolean(notificationSavingField);
   const analyticsEnabled = configAsync.data?.analytics_enabled ?? true;
-  const errorReportingEnabled =
-    configAsync.data?.error_reporting_enabled ?? false;
   const privacySettingsDisabled =
     !configAsync.data || Boolean(privacySavingField);
 
@@ -556,14 +552,6 @@ export const SettingsWorkspace: React.FC = () => {
     setPrivacySettingsMessage(null);
     try {
       await saveConfigPatch({ [field]: enabled });
-      if (field === 'error_reporting_enabled') {
-        setPrivacySettingsMessage(
-          translate(
-            'settings.privacy.errorReporting.restartNotice',
-            'Restart OneBrain for the error reporting change to take effect.',
-          ),
-        );
-      }
     } catch (error) {
       setPrivacySettingsMessage(
         sessionErrorMessage(
@@ -1290,23 +1278,11 @@ export const SettingsWorkspace: React.FC = () => {
                   description={t('settings.privacy.analytics.desc')}
                   checked={analyticsEnabled}
                   disabled={privacySettingsDisabled}
+                  divided={false}
                   onToggle={() =>
                     void persistPrivacySetting(
                       'analytics_enabled',
                       !analyticsEnabled,
-                    )
-                  }
-                />
-                <NotificationSettingRow
-                  title={t('settings.privacy.errorReporting.title')}
-                  description={t('settings.privacy.errorReporting.desc')}
-                  checked={errorReportingEnabled}
-                  disabled={privacySettingsDisabled}
-                  divided={false}
-                  onToggle={() =>
-                    void persistPrivacySetting(
-                      'error_reporting_enabled',
-                      !errorReportingEnabled,
                     )
                   }
                 />

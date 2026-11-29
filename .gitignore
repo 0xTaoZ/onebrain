@@ -91,7 +91,6 @@ npx/*/*.tgz
 .dev-ports.json
 
 dev_assets*
-/frontend/.env.sentry-build-plugin
 .ssh
 
 openteams-cloud/
