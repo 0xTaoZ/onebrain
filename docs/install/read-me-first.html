@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OneBrain Rooms: read me first</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #1d1d1f; font: 10pt/1.5 -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif; }
+  section { page-break-after: always; }
+  section:last-child { page-break-after: auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  header img { width: 40px; height: 40px; border-radius: 10px; }
+  header .lang { margin-left: auto; font-size: 9pt; color: #6e6e73; letter-spacing: 0.02em; }
+  h1 { font-size: 18pt; margin: 0; letter-spacing: -0.01em; }
+  .intro { margin: 6px 0 14px; }
+  ol { padding-left: 1.3em; margin: 0; }
+  li { margin: 0 0 6px; }
+  li b { font-weight: 650; }
+  .shot { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 8px; }
+  .shot img { display: block; }
+  .shot .dialog { width: 40mm; }
+  .wide { display: block; width: 108mm; margin: 4px 0 8px; }
+  .note { font-size: 9.5pt; color: #3a3a3c; background: #f5f5f7; border-radius: 8px; padding: 8px 11px; margin-top: 10px; }
+  code { font: 9pt "SF Mono", Menlo, monospace; background: #f0f0f2; border-radius: 4px; padding: 1px 4px; }
+  .cmd { display: block; margin-top: 4px; padding: 6px 9px; word-break: break-all; }
+  .foot { margin-top: 14px; font-size: 9pt; color: #6e6e73; }
+</style>
+</head>
+<body>
+
+<section lang="en">
+  <header><img src="img/logo.png" alt=""><h1>Read me first</h1><span class="lang">English</span></header>
+  <p class="intro">OneBrain Rooms is an open-source app I build in my spare time. Apple charges €99 a year for a developer signature and I haven't bought one yet, so macOS gets a little dramatic the first time you open it. The full source is on GitHub at <b>github.com/0xTaoZ/onebrain-rooms</b>. Check it anytime, there's nothing shady in there. You only do this once:</p>
+  <ol>
+    <li><b>Drag OneBrain into Applications.</b></li>
+    <li><b>Open it.</b> macOS says it could not verify the app. <b>Don't panic 😅</b> Click <b>Done</b>, not Move to Trash.
+      <div class="shot"><img class="dialog" src="img/step2-blocked.png" alt="macOS dialog: OneBrain Not Opened, with Move to Trash and Done"></div></li>
+    <li><b>Open System Settings → Privacy &amp; Security</b> and scroll down to “OneBrain was blocked to protect your Mac”. Click <b>Open Anyway</b>.
+      <img class="wide" src="img/step3-settings.png" alt="Privacy and Security settings with the Open Anyway button"></li>
+    <li><b>Click Open Anyway once more</b> and confirm with your password or Touch ID. That's it: from now on it opens like any other app.</li>
+  </ol>
+  <p class="note">Says the app is damaged? Open Terminal and paste this line, then open OneBrain again:
+    <code class="cmd">xattr -dr com.apple.quarantine /Applications/OneBrain.app</code></p>
+  <p class="foot">Questions or problems: github.com/0xTaoZ/onebrain-rooms/issues</p>
+</section>
+
+<section lang="zh-CN">
+  <header><img src="img/logo.png" alt=""><h1>请先读我</h1><span class="lang">简体中文</span></header>
+  <p class="intro">OneBrain Rooms 是我业余时间写的开源软件。苹果的开发者签名一年要 99 欧元，我还没舍得买，所以第一次打开时 Mac 会有点“戏多”。源码全部公开在 GitHub：<b>github.com/0xTaoZ/onebrain-rooms</b>，随时欢迎检查，绝对没干坏事。只需要第一次做下面几步：</p>
+  <ol>
+    <li><b>把 OneBrain 拖进「应用程序」文件夹。</b></li>
+    <li><b>双击打开。</b>Mac 会说无法验证这个应用。<b>先别慌 😅</b> 点 <b>Done（完成）</b>，别点 Move to Trash（移到废纸篓）。
+      <div class="shot"><img class="dialog" src="img/step2-blocked.png" alt="macOS 弹窗：OneBrain 未打开，有移到废纸篓和完成两个按钮"></div></li>
+    <li><b>打开「系统设置 → 隐私与安全性」</b>，往下滑到“OneBrain 已被阻止”那一行，点 <b>Open Anyway（仍要打开）</b>。
+      <img class="wide" src="img/step3-settings.png" alt="隐私与安全性设置，带仍要打开按钮"></li>
+    <li><b>再点一次「仍要打开」</b>，输入开机密码或按指纹确认。搞定，以后就跟普通应用一样直接打开。</li>
+  </ol>
+  <p class="note">提示“已损坏”？打开「终端」，粘贴下面这一行回车，再打开 OneBrain：
+    <code class="cmd">xattr -dr com.apple.quarantine /Applications/OneBrain.app</code></p>
+  <p class="foot">截图里的系统是英文界面，中文系统上按钮位置一样。有问题欢迎提：github.com/0xTaoZ/onebrain-rooms/issues</p>
+</section>
+
+<section lang="de">
+  <header><img src="img/logo.png" alt=""><h1>Bitte zuerst lesen</h1><span class="lang">Deutsch</span></header>
+  <p class="intro">OneBrain Rooms ist ein Open-Source-Projekt, das ich in meiner Freizeit baue. Apple verlangt 99 € im Jahr für eine Entwicklersignatur, die habe ich mir noch nicht gegönnt. Deshalb macht macOS beim ersten Start ein bisschen Drama. Der komplette Code liegt auf GitHub unter <b>github.com/0xTaoZ/onebrain-rooms</b>. Schau jederzeit rein, da ist nichts Zwielichtiges. Das musst du nur einmal machen:</p>
+  <ol>
+    <li><b>Zieh OneBrain in den Ordner „Programme“.</b></li>
+    <li><b>Öffne die App.</b> macOS meldet, dass sie nicht überprüft werden kann. <b>Keine Panik 😅</b> Klick auf <b>Done (Fertig)</b>, nicht auf Move to Trash (In den Papierkorb legen).
+      <div class="shot"><img class="dialog" src="img/step2-blocked.png" alt="macOS-Dialog: OneBrain nicht geöffnet, mit Papierkorb und Fertig"></div></li>
+    <li><b>Öffne Systemeinstellungen → Datenschutz &amp; Sicherheit</b> und scroll zu „OneBrain wurde blockiert“. Klick auf <b>Open Anyway (Trotzdem öffnen)</b>.
+      <img class="wide" src="img/step3-settings.png" alt="Datenschutz und Sicherheit mit der Schaltfläche Trotzdem öffnen"></li>
+    <li><b>Noch einmal Trotzdem öffnen</b> und mit Passwort oder Touch ID bestätigen. Fertig, ab jetzt startet sie wie jede andere App.</li>
+  </ol>
+  <p class="note">Meldung „beschädigt“? Öffne das Terminal, füge diese Zeile ein und öffne OneBrain danach erneut:
+    <code class="cmd">xattr -dr com.apple.quarantine /Applications/OneBrain.app</code></p>
+  <p class="foot">Die Screenshots zeigen ein englisches System; auf Deutsch liegen die Schaltflächen an derselben Stelle. Fragen: github.com/0xTaoZ/onebrain-rooms/issues</p>
+</section>
+
+</body>
+</html>
