@@ -1,9 +1,9 @@
 #!/bin/bash
 # Install the latest OneBrain release into /Applications.
-# Usage: curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain/main/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain-rooms/main/install.sh | bash
 set -euo pipefail
 
-REPO="0xTaoZ/onebrain"
+REPO="0xTaoZ/onebrain-rooms"
 APP="OneBrain.app"
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then

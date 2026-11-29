@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0xTaoZ/onebrain/releases/latest"><b>Download für Apple Silicon</b></a>
+  <a href="https://github.com/0xTaoZ/onebrain-rooms/releases/latest"><b>Download für Apple Silicon</b></a>
   · <a href="#installation">Installation</a>
   · <a href="#arbeitsabläufe-im-vergleich">Vergleich</a>
   · <a href="#die-zahlen">Token-Benchmark</a>
@@ -20,7 +20,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · Deutsch</p>
 
 <p align="center">
-  <a href="https://github.com/0xTaoZ/onebrain/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/0xTaoZ/onebrain?style=flat-square&color=1d1d1f"></a>
+  <a href="https://github.com/0xTaoZ/onebrain-rooms/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/0xTaoZ/onebrain-rooms?style=flat-square&color=1d1d1f"></a>
   <img alt="macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-1d1d1f?style=flat-square&logo=apple">
   <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1d1d1f?style=flat-square"></a>
 </p>
@@ -65,7 +65,7 @@
 
 | | Installation per Einzeiler (empfohlen) | `.dmg` herunterladen |
 | --- | --- | --- |
-| **So geht's** | Im Terminal einfügen:<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain/main/install.sh \| bash` | `OneBrain_x.y.z_aarch64.dmg` unter [Releases](https://github.com/0xTaoZ/onebrain/releases/latest) laden, öffnen und **OneBrain** in **Programme** ziehen |
+| **So geht's** | Im Terminal einfügen:<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain-rooms/main/install.sh \| bash` | `OneBrain_x.y.z_aarch64.dmg` unter [Releases](https://github.com/0xTaoZ/onebrain-rooms/releases/latest) laden, öffnen und **OneBrain** in **Programme** ziehen |
 | **Erster Start** | Öffnet sofort. | Blockiert macOS die App: **Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen**. Meldet macOS, die App sei beschädigt: `xattr -dr com.apple.quarantine /Applications/OneBrain.app` |
 | **Voraussetzung** | Mac mit Apple Silicon (M1 oder neuer) und mindestens ein angemeldetes Coding-CLI: Claude Code, Codex oder Gemini CLI | Ebenso |
 
@@ -183,7 +183,7 @@ cargo test --workspace
 
 ## Dem Projekt folgen
 
-Gib OneBrain Rooms einen Stern, um die Entwicklung zu verfolgen, oder erzähl auf [GitHub Issues](https://github.com/0xTaoZ/onebrain/issues), was in deiner ersten Gruppe passiert ist.
+Gib OneBrain Rooms einen Stern, um die Entwicklung zu verfolgen, oder erzähl auf [GitHub Issues](https://github.com/0xTaoZ/onebrain-rooms/issues), was in deiner ersten Gruppe passiert ist.
 
 ---
 
