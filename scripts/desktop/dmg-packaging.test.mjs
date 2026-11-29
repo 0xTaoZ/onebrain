@@ -13,12 +13,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 
-import { findDmgFiles, parseArgs, styleDmg } from './style-dmg.mjs';
+import {
+  dmgLayout,
+  findDmgFiles,
+  createDmgArgs,
+  installGuideName,
+  parseArgs,
+  styleDmg,
+} from './style-dmg.mjs';
 
 const root = process.cwd();
 const expectedDmgConfig = {
   background: 'dmg/background.png',
-  windowSize: { width: 660, height: 540 },
+  windowSize: { width: 660, height: 600 },
   appPosition: { x: 180, y: 212 },
   applicationFolderPosition: { x: 480, y: 212 },
 };
@@ -30,6 +37,30 @@ test('release and development configs share the styled DMG layout', () => {
     );
     assert.deepEqual(config.tauri.bundle.dmg, expectedDmgConfig);
   }
+});
+
+test('Finder layout script matches the Tauri DMG config', () => {
+  assert.deepEqual(dmgLayout.windowSize, expectedDmgConfig.windowSize);
+  assert.deepEqual(dmgLayout.appPosition, expectedDmgConfig.appPosition);
+  assert.deepEqual(
+    dmgLayout.applicationFolderPosition,
+    expectedDmgConfig.applicationFolderPosition
+  );
+  const args = createDmgArgs({
+    volumeName: 'OneBrain',
+    volumeIcon: '/tmp/VolumeIcon.icns',
+    appName: 'OneBrain.app',
+    output: '/tmp/out.dmg',
+    sourceFolder: '/tmp/source',
+  });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('--window-size 660 600'));
+  assert.ok(joined.includes('--icon OneBrain.app 180 212'));
+  assert.ok(joined.includes('--app-drop-link 480 212'));
+  const guide = args.indexOf('--add-file');
+  assert.deepEqual(args.slice(guide + 1, guide + 2), [installGuideName]);
+  assert.deepEqual(args.slice(guide + 3, guide + 5), ['330', '440']);
+  assert.deepEqual(args.slice(-2), ['/tmp/out.dmg', '/tmp/source']);
 });
 
 test('DMG background matches the configured Finder window size', () => {
