@@ -361,7 +361,6 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
-    pub analytics_enabled: bool,
     pub workspace_dir: Option<String>,
     #[serde(default)]
     pub worktree_sessions_dir: Option<String>,
@@ -418,7 +417,6 @@ impl Config {
             notifications: old.notifications,
             editor: old.editor,
             github: old.github,
-            analytics_enabled: old.analytics_enabled,
             workspace_dir: old.workspace_dir,
             worktree_sessions_dir: old.worktree_sessions_dir,
             last_app_version: old.last_app_version,
@@ -492,7 +490,6 @@ impl Default for Config {
             notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
-            analytics_enabled: true,
             workspace_dir: None,
             worktree_sessions_dir: None,
             last_app_version: None,

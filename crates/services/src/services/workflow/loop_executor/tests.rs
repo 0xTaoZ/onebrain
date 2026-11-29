@@ -1,32 +1,8 @@
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use db::models::workflow_types::WorkflowExecutionStatus;
 
     use super::*;
-
-    fn sample_execution() -> WorkflowExecution {
-        let now = Utc::now();
-        WorkflowExecution {
-            id: Uuid::new_v4(),
-            session_id: Uuid::new_v4(),
-            plan_id: Uuid::new_v4(),
-            active_revision_id: Some(Uuid::new_v4()),
-            active_round_id: Some(Uuid::new_v4()),
-            workflow_card_message_id: None,
-            lead_session_agent_id: None,
-            status: WorkflowExecutionStatus::Running,
-            current_round: 1,
-            title: "Loop execution".to_string(),
-            compiled_graph_hash: None,
-            started_at: Some(now),
-            completed_at: None,
-            cleaned_at: None,
-            cleaned_reason: None,
-            created_at: now,
-            updated_at: now,
-        }
-    }
 
     fn sample_loop(loop_key: &str) -> WorkflowLoop {
         let now = Utc::now();
@@ -76,46 +52,6 @@ mod tests {
             started_at: None,
             completed_at: Some(now),
         }
-    }
-
-    #[test]
-    fn loop_reviewer_rejection_event_uses_actual_reviewer_context() {
-        let execution = sample_execution();
-        let step_id = Uuid::new_v4();
-
-        let event = loop_reviewer_review_rejected_event(&execution, step_id, "reviewer");
-
-        assert_eq!(event.session_id, execution.session_id);
-        assert_eq!(event.execution_id, execution.id);
-        assert_eq!(event.plan_id, execution.plan_id);
-        assert_eq!(event.step_id, step_id);
-        assert_eq!(event.reviewer_type, "reviewer");
-    }
-
-    #[test]
-    fn loop_reviewer_rejection_runtime_path_sets_reviewer_analytics() {
-        let execution = sample_execution();
-        let step_id = Uuid::new_v4();
-        let session_id = execution.session_id.to_string();
-        let execution_id = execution.id.to_string();
-        let plan_id = execution.plan_id.to_string();
-        let task_id = step_id.to_string();
-
-        let event =
-            loop_reviewer_review_rejected_analytics_parts(&execution, step_id, "reviewer");
-
-        assert_eq!(event.payload.event_name(), "quality.review_decision_recorded");
-        assert_eq!(event.context.session_id.map(|id| id.to_string()).as_deref(), Some(session_id.as_str()));
-        assert_eq!(event.context.workflow_execution_id.map(|id| id.to_string()).as_deref(), Some(execution_id.as_str()));
-        assert_eq!(event.context.plan_id.map(|id| id.to_string()).as_deref(), Some(plan_id.as_str()));
-        assert_eq!(event.context.step_id.map(|id| id.to_string()).as_deref(), Some(task_id.as_str()));
-        let properties = event.payload.properties();
-        assert_eq!(properties["review_verdict"], serde_json::json!("rejected"));
-        assert_eq!(properties["reviewer_type"], serde_json::json!("reviewer"));
-        assert_eq!(
-            properties["resolution"],
-            serde_json::json!("review_node_rejected")
-        );
     }
 
     #[test]

@@ -1862,7 +1862,6 @@ impl ChatRunner {
                         }
 
                         let finished_at = Utc::now();
-                        let duration_ms = (finished_at - run_started_at).num_milliseconds().max(0);
 
                         // If the runner did not emit token usage, estimate it from the prompt and final output.
                         let token_usage = if let Some(ref usage) = last_token_usage {
@@ -2449,42 +2448,7 @@ impl ChatRunner {
                             }
                         }
 
-                        runner
-                            .analytics_projector()
-                            .record_or_warn(
-                                AnalyticsEvent::new(AnalyticsEventPayload::AgentRunCompleted {
-                                    agent_id: Some(agent_id),
-                                    run_kind: "chat".to_string(),
-                                    outcome: match completion_status {
-                                        RunCompletionStatus::Succeeded => "succeeded",
-                                        RunCompletionStatus::Failed => "failed",
-                                        RunCompletionStatus::Stopped => "stopped",
-                                    }
-                                    .to_string(),
-                                    duration_bucket: duration_bucket(duration_ms).to_string(),
-                                })
-                                .with_session(session_id)
-                                .with_run(run_id),
-                            )
-                            .await;
-
                         if matches!(completion_status, RunCompletionStatus::Failed) {
-                            runner
-                                .analytics_projector()
-                                .record_or_warn(
-                                    AnalyticsEvent::new(AnalyticsEventPayload::AgentError {
-                                        run_kind: Some("chat".to_string()),
-                                        phase: Some("exit".to_string()),
-                                        error_code: Self::normalized_entry_error_name(
-                                            error_type.as_ref(),
-                                        ),
-                                        agent_id: Some(agent_id),
-                                        agent_role: None,
-                                    })
-                                    .with_session(session_id)
-                                    .with_run(run_id),
-                                )
-                                .await;
                             let failure_detail = visible_error_content
                                 .or_else(|| {
                                     (!error_content.is_empty()).then_some(error_content.as_str())

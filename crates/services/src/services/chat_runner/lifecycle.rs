@@ -243,8 +243,6 @@ impl RunCompletionStatus {
 #[derive(Clone)]
 pub struct ChatRunner {
     db: DBService,
-    analytics: Option<AnalyticsService>,
-    analytics_enabled: Arc<AtomicBool>,
     streams: Arc<DashMap<Uuid, broadcast::Sender<ChatStreamEvent>>>,
     runtime_outbox_publish_lock: Arc<Mutex<()>>,
     runtime_outbox_notify: Arc<Notify>,
@@ -272,18 +270,8 @@ pub struct ChatRunner {
 
 impl ChatRunner {
     pub fn new(db: DBService) -> Self {
-        Self::with_analytics(db, None, Arc::new(AtomicBool::new(true)))
-    }
-
-    pub fn with_analytics(
-        db: DBService,
-        analytics: Option<AnalyticsService>,
-        analytics_enabled: Arc<AtomicBool>,
-    ) -> Self {
         Self {
             db,
-            analytics,
-            analytics_enabled,
             streams: Arc::new(DashMap::new()),
             runtime_outbox_publish_lock: Arc::new(Mutex::new(())),
             runtime_outbox_notify: Arc::new(Notify::new()),
@@ -376,21 +364,6 @@ impl ChatRunner {
                 diagnostic,
             );
         }
-    }
-
-    pub fn analytics_service(&self) -> Option<&AnalyticsService> {
-        workflow_analytics::analytics_if_enabled(
-            self.analytics.as_ref(),
-            self.analytics_enabled.load(Ordering::Relaxed),
-        )
-    }
-
-    fn analytics_projector(&self) -> AnalyticsProjector<'_> {
-        AnalyticsProjector::new(
-            &self.db.pool,
-            self.analytics.as_ref(),
-            self.analytics_enabled.load(Ordering::Relaxed),
-        )
     }
 
     async fn ensure_openteams_ignored_for_git_workspace(
@@ -2913,7 +2886,7 @@ impl ChatRunner {
             }));
             startup_timing.mark(
                 startup_timing::StartupMilestoneName::ExecutorConfigured,
-                Some(effective_execution.analytics_profile_label()),
+                Some(effective_execution.profile_label()),
             );
 
             let spawn_kind = if session_agent.state != ChatSessionAgentState::Dead
@@ -2998,20 +2971,6 @@ impl ChatRunner {
                 .await?,
             ));
             startup_timing.mark(startup_timing::StartupMilestoneName::RawLogSpoolReady, None);
-
-            self.analytics_projector()
-                .record_or_warn(
-                    AnalyticsEvent::new(AnalyticsEventPayload::AgentRunStarted {
-                        agent_id,
-                        run_kind: "chat".to_string(),
-                        executor_profile: Some(
-                            effective_execution.analytics_profile_label().to_string(),
-                        ),
-                    })
-                        .with_session(session_id)
-                        .with_run(run_id),
-                )
-                .await;
 
             let log_forwarders = self.spawn_log_forwarders(
                 &mut spawned,
@@ -3266,19 +3225,6 @@ impl ChatRunner {
             if let Err(err) = &result
                 && !startup_stopped
             {
-                self.analytics_projector()
-                    .record_or_warn(
-                        AnalyticsEvent::new(AnalyticsEventPayload::AgentError {
-                            run_kind: Some("chat".to_string()),
-                            phase: Some("setup".to_string()),
-                            error_code: "agent_startup_failed".to_string(),
-                            agent_id: Some(agent_id),
-                            agent_role: None,
-                        })
-                        .with_session(session_id)
-                        .with_run(run_id),
-                    )
-                    .await;
                 let failure_detail = format!("Failed to start agent run: {err}");
                 InboxService::new()
                     .notify_chat_agent_failed(

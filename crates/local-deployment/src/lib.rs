@@ -1,9 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, OnceLock},
 };
 
 use async_trait::async_trait;
@@ -12,7 +9,6 @@ use deployment::{Deployment, DeploymentError};
 use executors::profile::ExecutorConfigs;
 use git::GitService;
 use services::services::{
-    analytics::{AnalyticsConfig, AnalyticsContext, AnalyticsService, generate_user_id},
     approvals::Approvals,
     chat_runner::ChatRunner,
     cli_manager::CliManager,
@@ -21,6 +17,7 @@ use services::services::{
     events::EventService,
     filesystem::FilesystemService,
     image::ImageService,
+    local_user::generate_user_id,
     member_scoped_mcp_migration::run_member_scoped_mcp_migration,
     project::ProjectService,
     queued_message::QueuedMessageService,
@@ -39,8 +36,6 @@ pub struct LocalDeployment {
     config: Arc<RwLock<Config>>,
     user_id: String,
     db: DBService,
-    analytics: Option<AnalyticsService>,
-    analytics_enabled: Arc<AtomicBool>,
     container: LocalContainerService,
     git: GitService,
     project: ProjectService,
@@ -98,7 +93,6 @@ impl Deployment for LocalDeployment {
         );
 
         let config = Arc::new(RwLock::new(raw_config));
-        let analytics_enabled = Arc::new(AtomicBool::new(config.read().await.analytics_enabled));
         let user_id = generate_user_id();
         let git = GitService::new();
         let project = ProjectService::new();
@@ -142,14 +136,6 @@ impl Deployment for LocalDeployment {
                 "Expired executor approvals left pending across restart"
             );
         }
-        let analytics = AnalyticsConfig::new().map(|analytics_config| {
-            AnalyticsService::with_persistence(
-                analytics_config,
-                db.pool.clone(),
-                user_id.clone(),
-                analytics_enabled.clone(),
-            )
-        });
         let image = ImageService::new(db.clone().pool)?;
         {
             let image_service = image.clone();
@@ -163,8 +149,7 @@ impl Deployment for LocalDeployment {
 
         let approvals = Approvals::new(msg_stores.clone());
         let queued_message_service = QueuedMessageService::new();
-        let chat_runner =
-            ChatRunner::with_analytics(db.clone(), analytics.clone(), analytics_enabled.clone());
+        let chat_runner = ChatRunner::new(db.clone());
         chat_runner.start_runtime_outbox_publisher();
         services::services::scheduler::Scheduler::start(db.pool.clone(), chat_runner.clone());
         if let Err(err) =
@@ -205,19 +190,12 @@ impl Deployment for LocalDeployment {
             tracing::warn!(?err, "Workflow retention janitor failed during startup");
         }
 
-        // We need to make analytics accessible to the ContainerService
-        // TODO: Handle this more gracefully
-        let analytics_ctx = analytics.as_ref().map(|s| AnalyticsContext {
-            user_id: user_id.clone(),
-            analytics_service: s.clone(),
-        });
         let container = LocalContainerService::new(
             db.clone(),
             msg_stores.clone(),
             config.clone(),
             git.clone(),
             image.clone(),
-            analytics_ctx,
             approvals.clone(),
             queued_message_service.clone(),
         )
@@ -230,8 +208,6 @@ impl Deployment for LocalDeployment {
             config,
             user_id,
             db,
-            analytics,
-            analytics_enabled,
             container,
             git,
             project,
@@ -259,10 +235,6 @@ impl Deployment for LocalDeployment {
 
     fn db(&self) -> &DBService {
         &self.db
-    }
-
-    fn analytics(&self) -> &Option<AnalyticsService> {
-        &self.analytics
     }
 
     fn container(&self) -> &impl ContainerService {
@@ -310,9 +282,7 @@ impl LocalDeployment {
     #[doc(hidden)]
     pub async fn new_for_test_pool(db: DBService) -> Result<Self, DeploymentError> {
         let config = Arc::new(RwLock::new(Config::default()));
-        let analytics_enabled = Arc::new(AtomicBool::new(false));
         let user_id = "test-user".to_string();
-        let analytics = None;
         let git = GitService::new();
         let project = ProjectService::new();
         let repo = RepoService::new();
@@ -323,15 +293,13 @@ impl LocalDeployment {
         let image = ImageService::new(db.clone().pool)?;
         let approvals = Approvals::new(msg_stores.clone());
         let queued_message_service = QueuedMessageService::new();
-        let chat_runner =
-            ChatRunner::with_analytics(db.clone(), analytics.clone(), analytics_enabled.clone());
+        let chat_runner = ChatRunner::new(db.clone());
         let container = LocalContainerService::new(
             db.clone(),
             msg_stores,
             config.clone(),
             git.clone(),
             image.clone(),
-            None,
             approvals.clone(),
             queued_message_service.clone(),
         )
@@ -343,8 +311,6 @@ impl LocalDeployment {
             config,
             user_id,
             db,
-            analytics,
-            analytics_enabled,
             container,
             git,
             project,
@@ -358,14 +324,6 @@ impl LocalDeployment {
             pty,
             cli_manager: Arc::new(OnceLock::new()),
         })
-    }
-
-    pub fn analytics_enabled(&self) -> bool {
-        self.analytics_enabled.load(Ordering::Relaxed)
-    }
-
-    pub fn set_analytics_enabled(&self, enabled: bool) {
-        self.analytics_enabled.store(enabled, Ordering::Relaxed);
     }
 
     pub fn pty(&self) -> &PtyService {

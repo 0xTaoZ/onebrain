@@ -598,11 +598,6 @@ impl<'a> LoopExecutor<'a> {
         } else {
             ReviewerType::Reviewer
         };
-        let reviewer_type_label = match &reviewer_type {
-            ReviewerType::Lead => "lead",
-            ReviewerType::Reviewer => "reviewer",
-            ReviewerType::User => "user",
-        };
         let feedback_source = match &reviewer_type {
             ReviewerType::Lead => WorkflowRevisionFeedbackSource::Lead,
             ReviewerType::Reviewer | ReviewerType::User => WorkflowRevisionFeedbackSource::Reviewer,
@@ -834,14 +829,6 @@ impl<'a> LoopExecutor<'a> {
                 Ok(LoopReviewDecision::Passed)
             }
             ReviewVerdict::Rejected => {
-                let event = loop_reviewer_review_rejected_analytics_parts(
-                    self.execution,
-                    recorded_review_step.id,
-                    reviewer_type_label,
-                );
-                if let Some(analytics) = self.chat_runner.analytics_service() {
-                    analytics.record_event(event);
-                }
                 let failed_required = declared_acceptance
                     .iter()
                     .filter(|criterion| {

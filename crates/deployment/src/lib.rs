@@ -15,7 +15,6 @@ use futures::{StreamExt, TryStreamExt};
 use git::{GitService, GitServiceError};
 use git2::Error as Git2Error;
 use services::services::{
-    analytics::AnalyticsService,
     approvals::Approvals,
     chat_runner::ChatRunner,
     config::{Config, ConfigError},
@@ -72,8 +71,6 @@ pub trait Deployment: Clone + Send + Sync + 'static {
     fn config(&self) -> &Arc<RwLock<Config>>;
 
     fn db(&self) -> &DBService;
-
-    fn analytics(&self) -> &Option<AnalyticsService>;
 
     fn container(&self) -> &impl ContainerService;
 

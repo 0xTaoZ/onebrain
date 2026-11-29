@@ -260,14 +260,6 @@ pub async fn get_session_workspace_changes(
     if worktree_workspace_path.is_none()
         && !session_has_workspace_path(&deployment.db().pool, session.id, workspace_path).await?
     {
-        workflow_analytics::track_permission_denied(
-            workflow_analytics::analytics_if_enabled(
-                deployment.analytics().as_ref(),
-                deployment.analytics_enabled(),
-            ),
-            session.id,
-            "workspace_path_not_in_session",
-        );
         return Err(ApiError::BadRequest(
             "Workspace path is not part of this session.".to_string(),
         ));

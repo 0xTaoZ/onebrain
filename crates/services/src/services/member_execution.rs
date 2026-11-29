@@ -122,7 +122,7 @@ pub async fn refresh_session_agent_execution_config_before_run(
 }
 
 impl EffectiveMemberExecutionConfig {
-    pub fn analytics_profile_label(&self) -> String {
+    pub fn profile_label(&self) -> String {
         if self.has_member_config {
             format!("{}:MEMBER", self.runner_type)
         } else {

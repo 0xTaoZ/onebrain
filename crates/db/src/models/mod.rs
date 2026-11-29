@@ -1,4 +1,3 @@
-pub mod analytics;
 pub mod application_data_migration;
 pub mod chat_agent;
 pub mod chat_agent_skill;

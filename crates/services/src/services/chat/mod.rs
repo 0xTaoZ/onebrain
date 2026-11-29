@@ -47,15 +47,12 @@ use utils::{
 };
 use uuid::Uuid;
 
-use super::{analytics::AnalyticsService, workflow_analytics};
-
 include!("dependencies.rs");
 include!("types.rs");
 include!("session_creation.rs");
 include!("attachments.rs");
 include!("mentions.rs");
 include!("member_names.rs");
-include!("analytics.rs");
 include!("messages.rs");
 include!("context.rs");
 include!("compression.rs");

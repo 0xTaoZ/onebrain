@@ -1,7 +1,5 @@
-pub use super::{analytics, chat, chat_runner, config};
+pub use super::{chat, chat_runner, config};
 
-#[path = "analytics/mod.rs"]
-pub mod workflow_analytics;
 #[path = "compiler/mod.rs"]
 pub mod workflow_compiler;
 #[path = "iteration/mod.rs"]

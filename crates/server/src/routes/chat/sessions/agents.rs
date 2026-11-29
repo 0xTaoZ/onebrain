@@ -114,16 +114,6 @@ pub async fn create_session_agent(
         Uuid::new_v4(),
     )
     .await?;
-    workflow_analytics::track_agent_added(
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        session.id,
-        Some(deployment.user_id()),
-        Some(&agent.runner_type),
-        created.workspace_path.is_some(),
-    );
     Ok(ResponseJson(ApiResponse::success(created)))
 }
 

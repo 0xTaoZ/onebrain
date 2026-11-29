@@ -1535,7 +1535,6 @@ impl ChatRunner {
         error_message: impl Into<String>,
         previous_plan_context: Option<&PlanGenerationPreviousPlanContext>,
     ) -> Result<(), ChatRunnerError> {
-        workflow_analytics::track_plan_generated(self.analytics_service(), session_id, None, false);
         let _ = self
             .upsert_plan_generation_placeholder_card(
                 session_id,
@@ -1604,12 +1603,6 @@ impl ChatRunner {
             tracing::warn!(
                 session_id = %session_id,
                 "[plan_generation] skipped before card mutation: active execution already exists"
-            );
-            workflow_analytics::track_plan_generated(
-                self.analytics_service(),
-                session_id,
-                None,
-                false,
             );
             self.persist_active_workflow_plan_generation_notice(session_id)
                 .await?;
@@ -1725,12 +1718,6 @@ impl ChatRunner {
                 .iter()
                 .any(|execution| execution.workflow_card_message_id == Some(placeholder.id))
             {
-                workflow_analytics::track_plan_generated(
-                    self.analytics_service(),
-                    session_id,
-                    None,
-                    false,
-                );
                 self.persist_active_workflow_plan_generation_notice(session_id)
                     .await?;
             } else {

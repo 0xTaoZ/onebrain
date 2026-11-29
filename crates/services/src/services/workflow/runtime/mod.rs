@@ -66,8 +66,6 @@ use super::{
     config::UiLanguage,
 };
 use crate::services::{
-    analytics::AnalyticsService,
-    analytics_events::{AnalyticsEvent, AnalyticsEventPayload, duration_bucket},
     approvals::executor_approvals::{ExecutorApprovalBridge, ExecutorApprovalScope},
     member_execution::{
         build_effective_member_executor_for_run, executor_acp_full_access_enabled,

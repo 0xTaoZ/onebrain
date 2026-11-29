@@ -273,7 +273,7 @@ pub(crate) async fn ensure_message_delivery_bundle(
 }
 
 /// Create a user message exactly once for a session/client key. A retry returns the original
-/// row, allowing the route to skip analytics and runner dispatch on replay.
+/// row, allowing the route to skip runner dispatch on replay.
 pub async fn create_message_idempotent(
     pool: &SqlitePool,
     session_id: Uuid,

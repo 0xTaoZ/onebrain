@@ -56,9 +56,6 @@ struct WorkflowRuntimeRunRecord {
     workflow_agent_session_id: Option<Uuid>,
     step_id: Option<Uuid>,
     step_key: Option<String>,
-    started_at: chrono::DateTime<Utc>,
-    analytics: Option<AnalyticsService>,
-    analytics_started: bool,
     acp_full_access: bool,
 }
 
@@ -167,22 +164,8 @@ async fn start_workflow_runtime_run_record(
             .or_else(|| workflow_session.map(|item| item.id)),
         step_id: stream_context.map(|context| context.step_id),
         step_key: stream_context.map(|context| context.step_key.clone()),
-        started_at: Utc::now(),
-        analytics: stream_context
-            .and_then(|context| context.chat_runner.analytics_service().cloned()),
-        analytics_started: false,
         acp_full_access: false,
     }))
-}
-
-fn with_workflow_run_context(
-    event: AnalyticsEvent,
-    record: &WorkflowRuntimeRunRecord,
-) -> AnalyticsEvent {
-    match record.execution_id {
-        Some(execution_id) => event.with_workflow(execution_id, record.step_id),
-        None => event,
-    }
 }
 
 async fn finish_workflow_runtime_run_record(
@@ -272,39 +255,6 @@ async fn finish_workflow_runtime_run_record(
     )
     .await?;
 
-    let duration_ms = (finished_at - record.started_at).num_milliseconds().max(0);
-    if let Some(analytics) = &record.analytics {
-        if record.analytics_started {
-            analytics.record_event(with_workflow_run_context(
-                AnalyticsEvent::new(AnalyticsEventPayload::AgentRunCompleted {
-                    agent_id: None,
-                    run_kind: "workflow".to_string(),
-                    outcome: if error_summary.is_some() { "failed" } else { "succeeded" }
-                        .to_string(),
-                    duration_bucket: duration_bucket(duration_ms).to_string(),
-                })
-                .with_session(session.id)
-                .with_run(record.run_id),
-                record,
-            ));
-        }
-        if error_summary.is_some() {
-            analytics.record_event(with_workflow_run_context(
-                AnalyticsEvent::new(AnalyticsEventPayload::AgentError {
-                    run_kind: Some("workflow".to_string()),
-                    phase: Some(
-                        if record.analytics_started { "exit" } else { "spawn" }.to_string(),
-                    ),
-                    error_code: "workflow_runtime_error".to_string(),
-                    agent_id: None,
-                    agent_role: None,
-                })
-                .with_session(session.id)
-                .with_run(record.run_id),
-                record,
-            ));
-        }
-    }
 
     Ok(())
 }
@@ -805,21 +755,6 @@ async fn run_workflow_agent_prompt_inner(
             return Err(error);
         }
     };
-    if let Some(record) = runtime_run_record.as_mut() {
-        record.analytics_started = true;
-        if let Some(analytics) = &record.analytics {
-            analytics.record_event(with_workflow_run_context(
-                AnalyticsEvent::new(AnalyticsEventPayload::AgentRunStarted {
-                    agent_id: agent.id,
-                    run_kind: "workflow".to_string(),
-                    executor_profile: None,
-                })
-                .with_session(session.id)
-                .with_run(record.run_id),
-                record,
-            ));
-        }
-    }
     executor.normalize_logs(msg_store.clone(), workspace_path.as_path());
     let mut session_id_task = Some(spawn_workflow_runtime_session_id_persistor(
         db.pool.clone(),

@@ -26,14 +26,6 @@ pub async fn create_session(
     let session =
         create_session_with_project_members(&deployment.db().pool, &payload, Uuid::new_v4())
             .await?;
-    workflow_analytics::track_session_created(
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        session.id,
-        Some(deployment.user_id()),
-    );
 
     Ok(ResponseJson(ApiResponse::success(session)))
 }
@@ -78,13 +70,6 @@ pub async fn delete_session(
     )
     .await?;
 
-    let had_messages = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE session_id = ? LIMIT 1)",
-    )
-    .bind(session.id)
-    .fetch_one(&deployment.db().pool)
-    .await?;
-
     SessionWorktreeService::new(deployment.db().pool.clone())
         .force_cleanup_for_session_deletion(session.id)
         .await
@@ -94,21 +79,6 @@ pub async fn delete_session(
     if rows_affected == 0 {
         return Err(ApiError::Database(sqlx::Error::RowNotFound));
     }
-
-    let analytics_projector = AnalyticsProjector::new(
-        &deployment.db().pool,
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        deployment.analytics_enabled(),
-    );
-    analytics_projector
-        .record_or_warn(
-            AnalyticsEvent::new(AnalyticsEventPayload::SessionDeleted { had_messages })
-                .with_session(session.id),
-        )
-        .await;
 
     Ok(ResponseJson(ApiResponse::success(())))
 }
@@ -151,15 +121,6 @@ pub async fn archive_session(
     )
     .await?;
 
-    workflow_analytics::track_session_archived(
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        session.id,
-        Some(deployment.user_id()),
-        false,
-    );
 
     Ok(ResponseJson(ApiResponse::success(updated)))
 }
@@ -190,15 +151,6 @@ pub async fn restore_session(
     )
     .await?;
 
-    workflow_analytics::track_session_archived(
-        workflow_analytics::analytics_if_enabled(
-            deployment.analytics().as_ref(),
-            deployment.analytics_enabled(),
-        ),
-        session.id,
-        Some(deployment.user_id()),
-        true,
-    );
 
     Ok(ResponseJson(ApiResponse::success(updated)))
 }

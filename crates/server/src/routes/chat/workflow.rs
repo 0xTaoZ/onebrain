@@ -29,8 +29,7 @@ use serde::{Deserialize, Serialize};
 use services::services::{
     build_stats::token_cost_stats::TokenCostStatsService,
     workflow::{
-        workflow_analytics, workflow_orchestrator::WorkflowOrchestrator,
-        workflow_runtime::WorkflowCardProjection,
+        workflow_orchestrator::WorkflowOrchestrator, workflow_runtime::WorkflowCardProjection,
     },
 };
 use sqlx::SqlitePool;
@@ -1571,21 +1570,6 @@ pub async fn resolve_approval(
         return Err(ApiError::BadRequest(
             "Transcript does not belong to the provided execution.".to_string(),
         ));
-    }
-
-    if payload.action.trim().eq_ignore_ascii_case("timeout")
-        && let Some(step_id) = transcript.step_id
-    {
-        workflow_analytics::track_approval_timeout(
-            workflow_analytics::analytics_if_enabled(
-                deployment.analytics().as_ref(),
-                deployment.analytics_enabled(),
-            ),
-            session.id,
-            payload.execution_id,
-            step_id,
-            "approval_request",
-        );
     }
 
     let resolved = WorkflowOrchestrator::resolve_transcript_action(

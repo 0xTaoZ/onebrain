@@ -14,7 +14,6 @@ use uuid::Uuid;
 use super::{
     super::{
         chat_runner::ChatRunner,
-        workflow_analytics,
         workflow_runtime::{
             PromptDataBuilder, SummaryPayload, WorkflowRuntimeError, maybe_prepend_safety_preamble,
             parse_summary_payload, task_protocol_json_schema,
@@ -555,19 +554,6 @@ impl WorkflowOrchestrator {
             Some(&meta_json),
         )
         .await?;
-
-        if matches!(
-            entry_type,
-            "approval_request" | "permission_request" | "continue_confirmation" | "input_request"
-        ) {
-            workflow_analytics::track_approval_requested(
-                chat_runner.analytics_service(),
-                execution.session_id,
-                waiting_execution.id,
-                waiting_step.id,
-                entry_type,
-            );
-        }
 
         InboxService::new()
             .notify_workflow_user_action(pool, &waiting_execution, &transcript, Some(content))

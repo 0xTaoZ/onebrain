@@ -72,19 +72,6 @@ const requiredNotificationLocaleKeys = [
   'settings.notifications.systemPermission.unsupported',
 ];
 
-const requiredPrivacyLocaleKeys = [
-  'settings.menu.item.privacy',
-  'settings.privacy.title',
-  'settings.privacy.desc',
-  'settings.privacy.group.dataSharing',
-  'settings.privacy.group.collectedData',
-  'settings.privacy.analytics.title',
-  'settings.privacy.analytics.desc',
-  'settings.privacy.collectedData',
-  'settings.privacy.excludedData',
-  'settings.privacy.saveFailed',
-];
-
 const disallowedNotificationLocaleSnippets = [
   'NotificationService',
   'notifications.push_enabled',
@@ -193,13 +180,11 @@ check(
 );
 
 check(
-  'uses the analytics installation ID when no GitHub account is authorized',
-  settingsSource.includes(
-    'setAnalyticsUserId(info.analytics_user_id.trim() || null)',
-  ) &&
-    settingsSource.includes(
-      "githubAccount?.login ?? analyticsUserId ?? '-'",
-    ) &&
+  'shows the GitHub login or a placeholder for the account label',
+  settingsSource.includes("githubAccount?.login ?? '-'") &&
+    !settingsSource.includes('analytics_user_id') &&
+    !settingsSource.includes('analytics_enabled') &&
+    !mockSource.includes("{ id: 'privacy'") &&
     !mockSource.includes('mock-user@example.com'),
   { mockSource, settingsSource },
 );
@@ -254,10 +239,9 @@ for (const locale of ['en', 'zh', 'ja', 'ko', 'fr', 'es']) {
     localeSource,
   );
   check(
-    `locale ${locale} contains privacy and diagnostics settings keys`,
-    requiredPrivacyLocaleKeys.every((key) =>
-      localeSource.includes(`"${key}"`),
-    ),
+    `locale ${locale} has no product analytics settings keys`,
+    !localeSource.includes('"settings.privacy.') &&
+      !localeSource.includes('"settings.menu.item.privacy"'),
     localeSource,
   );
   const localeSettings = JSON.parse(localeSource) as Record<string, string>;

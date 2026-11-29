@@ -16,7 +16,6 @@ use db::models::{
     chat_skill::{ChatSkill, CreateChatSkill, UpdateChatSkill},
 };
 use once_cell::sync::Lazy;
-use reqwest::Client;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;

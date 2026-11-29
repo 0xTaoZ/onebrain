@@ -1791,7 +1791,6 @@ export interface Config {
     | 'px16'
     | 'px18';
   keyboard_shortcuts: KeyboardShortcutsConfig;
-  analytics_enabled: boolean;
   workspace_dir: string | null;
   worktree_sessions_dir: string | null;
   // The remaining backend fields are preserved verbatim for round-trip safety.
@@ -1825,7 +1824,6 @@ export type LoginStatus =
 
 export interface UserSystemInfo {
   config: Config;
-  analytics_user_id: string;
   deploy_mode: string;
   login_status: LoginStatus;
   home_directory: string;

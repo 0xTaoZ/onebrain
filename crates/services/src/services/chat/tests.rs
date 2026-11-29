@@ -19,7 +19,7 @@ mod tests {
 
     use super::{
         CompressionType, ResolvedChatMessageTarget, SimplifiedMessage, all_agents_running,
-        build_message_analytics_metrics, build_summarization_prompt, compress_messages_if_needed,
+        build_summarization_prompt, compress_messages_if_needed,
         create_message, create_message_delivery_bundle_with_id, create_message_idempotent,
         create_message_idempotent_with_id, create_message_with_id,
         create_session_with_project_members, effective_agent_name, ensure_message_delivery_bundle,
@@ -147,48 +147,6 @@ mod tests {
             }
         }));
         assert!(mentions.is_empty());
-    }
-
-    #[test]
-    fn build_message_analytics_metrics_uses_buckets_counts_and_attachment_sizes() {
-        let message = ChatMessage {
-            client_op_key: None,
-            id: Uuid::new_v4(),
-            session_id: Uuid::new_v4(),
-            sender_type: ChatSenderType::User,
-            sender_id: None,
-            sender_session_agent_id: None,
-            content: "hello @planner with file".to_string(),
-            mentions: sqlx::types::Json(vec!["planner".to_string()]),
-            meta: sqlx::types::Json(serde_json::json!({
-                "attachments": [
-                    {
-                        "id": Uuid::new_v4(),
-                        "name": "a.txt",
-                        "mime_type": "text/plain",
-                        "size_bytes": 12,
-                        "kind": "file",
-                        "relative_path": "chat/session_x/attachments/y/a.txt"
-                    },
-                    {
-                        "id": Uuid::new_v4(),
-                        "name": "b.txt",
-                        "mime_type": "text/plain",
-                        "size_bytes": 30,
-                        "kind": "file",
-                        "relative_path": "chat/session_x/attachments/y/b.txt"
-                    }
-                ]
-            })),
-            created_at: Utc::now(),
-        };
-
-        let metrics = build_message_analytics_metrics(&message);
-
-        assert_eq!(metrics.message_length_bucket, "short");
-        assert_eq!(metrics.mention_count, 1);
-        assert_eq!(metrics.attachment_count, 2);
-        assert_eq!(metrics.attachment_total_size_bytes, 42);
     }
 
     async fn setup_chat_message_pool() -> SqlitePool {
