@@ -19,18 +19,27 @@ fn read_repo_file(path: &str) -> String {
 }
 
 #[test]
-fn error_reporting_config_defaults_on_existing_v10_and_gates_sentry_startup() {
+fn error_reporting_config_defaults_off_and_gates_sentry_startup() {
     let mut raw = serde_json::to_value(Config::default()).expect("serialize config");
     raw.as_object_mut()
         .expect("config object")
         .remove("error_reporting_enabled");
     let loaded = Config::try_from_raw_config(&raw.to_string()).expect("load existing v10 config");
-    assert!(loaded.error_reporting_enabled);
+    assert!(!loaded.error_reporting_enabled);
+    assert!(!Config::default().error_reporting_enabled);
 
     let server_main = read_repo_file("crates/server/src/main.rs");
     assert!(server_main.contains("if startup_config.error_reporting_enabled"));
     assert!(server_main.contains("sentry_utils::init_once(SentrySource::Backend)"));
     assert!(!server_main.contains("update_sentry_scope"));
+
+    // Reports must never go to a project baked into the source.
+    let sentry = read_repo_file("crates/utils/src/sentry.rs");
+    assert!(
+        !sentry.contains("ingest."),
+        "hard-coded Sentry DSN in sentry.rs"
+    );
+    assert!(sentry.contains("option_env!(\"SENTRY_DSN\")"));
 }
 
 #[test]

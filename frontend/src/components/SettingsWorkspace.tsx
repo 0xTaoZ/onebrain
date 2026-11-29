@@ -392,7 +392,7 @@ export const SettingsWorkspace: React.FC = () => {
     !configAsync.data || Boolean(notificationSavingField);
   const analyticsEnabled = configAsync.data?.analytics_enabled ?? true;
   const errorReportingEnabled =
-    configAsync.data?.error_reporting_enabled ?? true;
+    configAsync.data?.error_reporting_enabled ?? false;
   const privacySettingsDisabled =
     !configAsync.data || Boolean(privacySavingField);
 

@@ -3,8 +3,10 @@ use std::sync::OnceLock;
 use sentry_tracing::{EventFilter, SentryLayer};
 use tracing::Level;
 
-const SENTRY_DSN_DEFAULT: &str = "https://1065a1d276a581316999a07d5dffee26@o4509603705192449.ingest.de.sentry.io/4509605576441937";
-const SENTRY_DSN_REMOTE: &str = "https://d6e4c45af2b081fadb10fb0ba726ccaf@o4509603705192449.ingest.de.sentry.io/4510305669283920";
+/// Error reports go only to a Sentry project the person building or running
+/// the app chose: `SENTRY_DSN` at build time, or in the environment at run
+/// time. Without one nothing is initialised and nothing leaves the machine.
+const BUILD_DSN: Option<&str> = option_env!("SENTRY_DSN");
 
 static INIT_GUARD: OnceLock<sentry::ClientInitGuard> = OnceLock::new();
 
@@ -23,13 +25,6 @@ impl SentrySource {
             SentrySource::Remote => "remote",
         }
     }
-
-    fn dsn(self) -> &'static str {
-        match self {
-            SentrySource::Remote => SENTRY_DSN_REMOTE,
-            _ => SENTRY_DSN_DEFAULT,
-        }
-    }
 }
 
 fn environment() -> &'static str {
@@ -40,10 +35,26 @@ fn environment() -> &'static str {
     }
 }
 
-pub fn init_once(source: SentrySource) {
+fn configured_dsn() -> Option<String> {
+    pick_dsn(BUILD_DSN, std::env::var("SENTRY_DSN").ok().as_deref())
+}
+
+fn pick_dsn(build: Option<&str>, runtime: Option<&str>) -> Option<String> {
+    runtime
+        .or(build)
+        .map(str::trim)
+        .filter(|dsn| !dsn.is_empty())
+        .map(str::to_string)
+}
+
+/// Starts error reporting when a DSN is configured; returns whether it did.
+pub fn init_once(source: SentrySource) -> bool {
+    let Some(dsn) = configured_dsn() else {
+        return false;
+    };
     INIT_GUARD.get_or_init(|| {
         sentry::init((
-            source.dsn(),
+            dsn,
             sentry::ClientOptions {
                 release: sentry::release_name!(),
                 environment: Some(environment().into()),
@@ -55,6 +66,7 @@ pub fn init_once(source: SentrySource) {
     sentry::configure_scope(|scope| {
         scope.set_tag("source", source.tag());
     });
+    true
 }
 
 pub fn sentry_layer<S>() -> SentryLayer<S>
@@ -74,4 +86,30 @@ where
             Level::DEBUG | Level::INFO | Level::WARN => EventFilter::Breadcrumb,
             Level::TRACE => EventFilter::Ignore,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_dsn;
+
+    #[test]
+    fn no_dsn_means_no_reporting() {
+        assert_eq!(pick_dsn(None, None), None);
+        assert_eq!(pick_dsn(Some("  "), Some("")), None);
+    }
+
+    #[test]
+    fn runtime_dsn_wins_over_build_dsn() {
+        assert_eq!(
+            pick_dsn(
+                Some("https://build@example.invalid/1"),
+                Some("https://run@example.invalid/2")
+            ),
+            Some("https://run@example.invalid/2".to_string())
+        );
+        assert_eq!(
+            pick_dsn(Some("https://build@example.invalid/1"), None),
+            Some("https://build@example.invalid/1".to_string())
+        );
+    }
 }
