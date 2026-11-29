@@ -80,8 +80,8 @@ use crate::{
     mcp_config::MemberMcpConfig,
     mcp_run::{McpRunContext, PreparedMcpRun},
     model_discovery::{
-        ProviderKind, cli_model_commands, discover_from_sources, model_slugs_from_models_json,
-        read_config_value, runner_config_paths,
+        ProviderKind, cli_model_commands, discover_from_sources, read_config_value,
+        runner_config_paths,
     },
     skill_config::NativeSkillConfigBackend,
     stdout_dup::create_stdout_pipe_writer,
@@ -346,12 +346,17 @@ impl StandardCodingAgentExecutor for Codex {
             models.extend(discovered);
         }
 
+        let mut cache_found = false;
+
         for cache_path in codex_model_cache_paths() {
             match read_config_value(&cache_path).await {
                 Ok(Some(value)) => {
-                    let slugs = model_slugs_from_models_json(&value);
-                    if !slugs.is_empty() {
-                        models.extend(slugs);
+                    // The cache is the account's own list; hidden entries are
+                    // internal models the account cannot pick.
+                    let visible = crate::model_catalog::codex_models_from_cache(&value);
+                    if !visible.is_empty() {
+                        cache_found = true;
+                        models.extend(visible.into_iter().map(|model| model.id));
                         break;
                     }
                 }
@@ -365,11 +370,15 @@ impl StandardCodingAgentExecutor for Codex {
             }
         }
 
-        models.extend(
-            CODEX_MODEL_FALLBACKS
-                .iter()
-                .map(|model| (*model).to_string()),
-        );
+        // Known names only help before Codex has written its cache; once the
+        // account's list exists, adding them would offer models it may not have.
+        if !cache_found {
+            models.extend(
+                CODEX_MODEL_FALLBACKS
+                    .iter()
+                    .map(|model| (*model).to_string()),
+            );
+        }
 
         if models.is_empty() {
             Ok(None)
@@ -1313,5 +1322,31 @@ mod tests {
         let env = ExecutionEnv::new(Default::default(), false, String::new());
 
         assert!(codex_config_has_provider(&path, &env));
+    }
+}
+
+#[cfg(test)]
+mod member_choice_reaches_cli {
+    use std::path::Path;
+
+    use crate::{executors::CodingAgent, model_sync::with_member_execution_overrides};
+
+    /// What a member picks in the app must reach the Codex thread it starts.
+    #[test]
+    fn chosen_model_and_effort_reach_thread_start() {
+        let base: CodingAgent =
+            serde_json::from_value(serde_json::json!({ "CODEX": {} })).expect("agent");
+        let CodingAgent::Codex(codex) =
+            with_member_execution_overrides(&base, Some("gpt-6.2-sol"), Some("high"), None)
+        else {
+            panic!("expected Codex");
+        };
+        let params = codex.build_thread_start_params(Path::new("/tmp"));
+        assert_eq!(params.model.as_deref(), Some("gpt-6.2-sol"));
+        let config = params.config.expect("config overrides");
+        assert_eq!(
+            config.get("model_reasoning_effort"),
+            Some(&serde_json::json!("high"))
+        );
     }
 }

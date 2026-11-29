@@ -15,6 +15,19 @@ pub struct UpdateChatSessionAgentRequest {
     pub member_name: Option<String>,
     pub workspace_path: Option<String>,
     pub allowed_skill_ids: Option<Vec<String>>,
+    /// Model and thinking effort for this member, used from its next run on.
+    #[serde(default)]
+    #[ts(optional)]
+    pub model: Option<MemberModelChoice>,
+}
+
+/// Empty or missing values mean the CLI's own default.
+#[derive(Debug, Deserialize, TS)]
+pub struct MemberModelChoice {
+    #[serde(default)]
+    pub model_name: Option<String>,
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
 }
 
 
@@ -219,6 +232,54 @@ pub async fn update_session_agent(
         .await?
     } else {
         updated
+    };
+
+    let updated = match payload.model {
+        None => updated,
+        Some(_) if existing.project_member_id.is_some() => {
+            return Err(ApiError::BadRequest(
+                "Project-linked members change their model through the project member API."
+                    .to_string(),
+            ));
+        }
+        Some(choice) => {
+            let agent = db::models::chat_agent::ChatAgent::find_by_id(
+                &deployment.db().pool,
+                existing.agent_id,
+            )
+            .await?
+            .ok_or_else(|| ApiError::BadRequest("Agent not found".to_string()))?;
+            let next = services::services::model_choice::config_with_choice(
+                &agent,
+                &updated.execution_config.0,
+                choice.model_name,
+                choice.thinking_effort,
+            )
+            .map_err(|err| ApiError::BadRequest(err.to_string()))?;
+            if next == updated.execution_config.0.clone().normalized() {
+                updated
+            } else {
+                // Clearing the CLI session makes the next run start fresh with
+                // the new model instead of resuming the old one.
+                match ChatSessionAgent::update_execution_config_for_next_run(
+                    &deployment.db().pool,
+                    updated.id,
+                    None,
+                    next,
+                )
+                .await
+                {
+                    Ok(row) => row,
+                    Err(sqlx::Error::RowNotFound) => {
+                        return Err(ApiError::Conflict(
+                            "This member is working. Change its model after the current run."
+                                .to_string(),
+                        ));
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            }
+        }
     };
 
     Ok(ResponseJson(ApiResponse::success(updated)))

@@ -813,7 +813,13 @@ export type ChatSearchResponse = { results: Array<ChatSearchResult>, };
 
 export type CreateChatSessionAgentRequest = { agent_id: string, member_name?: string, workspace_path: string | null, allowed_skill_ids: Array<string> | null, };
 
-export type UpdateChatSessionAgentRequest = { member_name?: string, workspace_path: string | null, allowed_skill_ids: Array<string> | null, };
+export type UpdateChatSessionAgentRequest = { member_name?: string, workspace_path: string | null, allowed_skill_ids: Array<string> | null,
+/**
+ * Model and thinking effort for this member, used from its next run on.
+ */
+model?: MemberModelChoice, };
+
+export type MemberModelChoice = { model_name: string | null, thinking_effort: string | null, };
 
 export type SessionWorkspace = { workspace_path: string, agent_ids: Array<string>, agent_names: Array<string>, is_git_repo: boolean, };
 
@@ -868,6 +874,32 @@ export type RuntimeQuota = { runner: string, plan: string | null, primary: Quota
  * When the CLI recorded these numbers (its last turn).
  */
 observed_at: string | null, };
+
+export type ModelChoice = { id: string, label: string,
+/**
+ * Effort levels this model accepts; empty when the CLI has no effort setting.
+ */
+efforts: Array<string>,
+/**
+ * The CLI's own default effort for this model, when it publishes one.
+ */
+default_effort: string | null, };
+
+export type ModelPreset = { model: string, effort: string | null, };
+
+export type ModelCatalog = { runner: string, models: Array<ModelChoice>,
+/**
+ * Where the list was read from, so the UI can say so.
+ */
+source: string,
+/**
+ * Cheapest setup that is still good for everyday work.
+ */
+value: ModelPreset | null,
+/**
+ * Strongest setup, for hard problems.
+ */
+strongest: ModelPreset | null, };
 
 export type BrainChange = { commit: string, author: string, at: string, message: string, files: Array<string>, };
 
