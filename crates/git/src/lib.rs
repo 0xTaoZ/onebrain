@@ -190,10 +190,10 @@ impl GitService {
         let cfg = repo.config()?;
         let effective_name = cfg
             .get_string("user.name")
-            .unwrap_or_else(|_| "openteams".to_string());
+            .unwrap_or_else(|_| "OneBrain Rooms".to_string());
         let effective_email = cfg
             .get_string("user.email")
-            .unwrap_or_else(|_| "noreply@openteams.com".to_string());
+            .unwrap_or_else(|_| "noreply@onebrain-rooms.local".to_string());
         let mut local_cfg = cfg.open_level(ConfigLevel::Local)?;
         if local_cfg.get_string("user.name").is_err() {
             local_cfg.set_str("user.name", &effective_name)?;
@@ -211,7 +211,7 @@ impl GitService {
     ) -> Result<git2::Signature<'a>, GitServiceError> {
         match repo.signature() {
             Ok(sig) => Ok(sig),
-            Err(_) => git2::Signature::now("openteams", "noreply@openteams.com")
+            Err(_) => git2::Signature::now("OneBrain Rooms", "noreply@onebrain-rooms.local")
                 .map_err(GitServiceError::from),
         }
     }

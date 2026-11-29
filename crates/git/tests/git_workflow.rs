@@ -116,8 +116,8 @@ fn initialize_repo_without_user_creates_initial_commit() {
     if has_global_git_identity() {
         assert!(name.is_some() && email.is_some());
     } else {
-        assert_eq!(name.as_deref(), Some("openteams"));
-        assert_eq!(email.as_deref(), Some("noreply@openteams.com"));
+        assert_eq!(name.as_deref(), Some("OneBrain Rooms"));
+        assert_eq!(email.as_deref(), Some("noreply@onebrain-rooms.local"));
     }
 }
 
@@ -133,10 +133,10 @@ fn commit_without_user_config_succeeds() {
         .unwrap();
     let expected_name = effective
         .get_string("user.name")
-        .unwrap_or_else(|_| "openteams".to_string());
+        .unwrap_or_else(|_| "OneBrain Rooms".to_string());
     let expected_email = effective
         .get_string("user.email")
-        .unwrap_or_else(|_| "noreply@openteams.com".to_string());
+        .unwrap_or_else(|_| "noreply@onebrain-rooms.local".to_string());
     write_file(&repo_path, "f.txt", "x\n");
     // No configure_user call here
     let res = s.commit(&repo_path, "no user config");
@@ -540,7 +540,7 @@ fn squash_merge_libgit2_sets_author_without_user() {
     if has_global_git_identity() {
         assert!(name.is_some() && email.is_some());
     } else {
-        assert_eq!(name.as_deref(), Some("openteams"));
-        assert_eq!(email.as_deref(), Some("noreply@openteams.com"));
+        assert_eq!(name.as_deref(), Some("OneBrain Rooms"));
+        assert_eq!(email.as_deref(), Some("noreply@onebrain-rooms.local"));
     }
 }
