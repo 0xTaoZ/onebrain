@@ -190,20 +190,6 @@ export type SourceControlCommitError = { code: SourceControlCommitErrorCode, mes
 
 export type GitHubAccount = { login: string, id: bigint, avatar_url: string | null, html_url: string | null, scopes: Array<string>, connected_at: Date, };
 
-export type GitHubDeviceFlowStartResponse = { device_code: string, user_code: string, verification_uri: string, verification_uri_complete: string | null, expires_in: bigint, interval: bigint, };
-
-export type GitHubDeviceFlowPollResponse = { status: GitHubDeviceFlowPollStatus, account: GitHubAccount | null, error: string | null, };
-
-export type GitHubDeviceFlowPollStatus = "pending" | "slow_down" | "authorized" | "denied" | "expired" | "error";
-
-export type GitHubOAuthStartResponse = { flow_id: string, authorization_url: string, expires_at: Date, poll_after_ms: number, };
-
-export type GitHubOAuthStatusResponse = { status: GitHubOAuthFlowStatus, account: GitHubAccount | null, error: string | null, retry_after_ms: number | null, fallback_to_device: boolean, };
-
-export type GitHubOAuthFlowStatus = "pending" | "authorized" | "denied" | "expired" | "error";
-
-export type GitHubOAuthCancelRequest = { flow_id: string, };
-
 export type GitHubApiErrorData = { code: string, message: string, retry_after: Date | null, last_synced_at: Date | null, stale: boolean, };
 
 export type GitHubIssueSummary = { number: bigint, node_id: string, title: string, state: string, url: string, author: string | null, author_avatar_url: string | null, labels: Array<string>, assignees: Array<string>, created_at: Date, updated_at: Date, last_synced_at: Date | null, stale: boolean, work_item_id: string | null, };
@@ -981,13 +967,11 @@ export type ProjectStatsResponse = { stats: Array<ProjectStats>, };
 
 export type SessionSourceControlStatusQuery = { session_id: string, workspace_id?: string | null, };
 
-export type GitHubDevicePollRequest = { device_code: string, };
-
-export type GitHubOAuthStatusQuery = { flow_id: string, };
-
 export type IssueIntegrationProvider = { id: string, name: string, supported: boolean, status: string, };
 
 export type ProjectIssueIntegrationsResponse = { providers: Array<IssueIntegrationProvider>, github_account: GitHubAccount | null, github_repositories: Array<GitHubRepositorySummary>, linked_repositories: Array<RepoIntegration>, primary_repository: RepoIntegration | null, };
+
+export type GitHubConnectTokenRequest = { token: string, };
 
 export type GitHubIssueQuery = { repo_integration_id: string, q: string | null, };
 
@@ -1273,135 +1257,9 @@ export type ProviderModelConfig = { default: string | null, };
 
 export type BehaviorConfig = { auto_approve: boolean, auto_compact: boolean, };
 
-export type OpenTeamsCliConfig = {
-/**
- * Provider configurations
- */
-provider: { [key in string]?: OpenTeamsCliProviderConfig } | null,
-/**
- * Default model in provider/model format
- */
-model: string | null,
-/**
- * Small model for tasks like title generation
- */
-small_model: string | null,
-/**
- * Agent configurations
- */
-agent: JsonValue | null,
-/**
- * Custom commands
- */
-command: JsonValue | null,
-/**
- * MCP server configurations
- */
-mcp: JsonValue | null,
-/**
- * Permission settings
- */
-permission: JsonValue | null,
-/**
- * LSP server configurations
- */
-lsp: JsonValue | null,
-/**
- * Formatter configurations
- */
-formatter: JsonValue | null,
-/**
- * Experimental features
- */
-experimental: JsonValue | null,
-/**
- * Username to display
- */
-username: string | null,
-/**
- * Log level
- */
-log_level: string | null, };
-
-export type OpenTeamsCliProviderConfig = {
-/**
- * NPM package for the provider (e.g., "@ai-sdk/anthropic")
- */
-npm: string | null,
-/**
- * Display name for the provider
- */
-name: string | null,
-/**
- * Provider options (apiKey, baseURL, etc.)
- */
-options: OpenTeamsCliProviderOptions | null,
-/**
- * Model configurations
- */
-models: { [key in string]?: OpenTeamsCliModelConfig } | null,
-/**
- * Whitelist of model IDs
- */
-whitelist: Array<string> | null,
-/**
- * Blacklist of model IDs
- */
-blacklist: Array<string> | null, };
-
-export type OpenTeamsCliProviderOptions = {
-/**
- * API key for the provider
- */
-apiKey: string | null,
-/**
- * Base URL for the provider API
- */
-baseURL: string | null,
-/**
- * Request timeout in milliseconds
- */
-timeout: bigint | null,
-/**
- * Chunk timeout in milliseconds
- */
-chunkTimeout: bigint | null,
-/**
- * GitHub Enterprise URL for copilot authentication
- */
-enterpriseUrl: string | null,
-/**
- * Enable promptCacheKey for this provider
- */
-setCacheKey: boolean | null, };
-
-export type OpenTeamsCliModelConfig = {
-/**
- * Display name for the model
- */
-name: string | null,
-/**
- * Model modalities (input/output capabilities)
- */
-modalities: ModelModalities | null,
-/**
- * Model-specific options
- */
-options: JsonValue | null,
-/**
- * Model limits (context window, output tokens)
- */
-limit: ModelLimits | null,
-/**
- * Variant-specific configuration
- */
-variants: { [key in string]?: ModelVariantConfig } | null, };
-
 export type ModelModalities = { input: Array<string> | null, output: Array<string> | null, };
 
 export type ModelLimits = { context: bigint | null, output: bigint | null, };
-
-export type ModelVariantConfig = { disabled: boolean | null, };
 
 export type PiModelsSkippedProvider = { provider_id: string, reason: string, };
 
@@ -1409,13 +1267,7 @@ export type PiModelsSyncResult = { updated: boolean, managed_provider_count: num
 
 export type PiModelsSyncDiagnostic = { synchronized: boolean, result: PiModelsSyncResult | null, error: string | null, retry_available: boolean, retry_path: string, };
 
-export type SyncToCliRequest = { custom_provider_id: string | null, };
-
-export type SyncToCliResponse = { synced: boolean, message: string, config_path: string | null, };
-
 export type ProviderMutationWarning = { settings_saved: boolean, retry_available: boolean, retry_path: string, failed_syncs: Array<string>, message: string, };
-
-export type RestartCliResponse = { restarted: boolean, message: string, base_url: string | null, port: number | null, };
 
 export type CustomProviderProbeRequest = { id: string, npm: string | null, options: CustomProviderOptions, model_id: string | null, };
 
@@ -1496,9 +1348,9 @@ export type ScriptRequest = { script: string, language: ScriptRequestLanguage, c
 
 export type ScriptRequestLanguage = "Bash";
 
-export enum BaseCodingAgent { CLAUDE_CODE = "CLAUDE_CODE", AMP = "AMP", GEMINI = "GEMINI", CODEX = "CODEX", OPENCODE = "OPENCODE", OPEN_TEAMS_CLI = "OPEN_TEAMS_CLI", CURSOR_AGENT = "CURSOR_AGENT", QWEN_CODE = "QWEN_CODE", COPILOT = "COPILOT", DROID = "DROID", KIMI_CODE = "KIMI_CODE", QODER_CLI = "QODER_CLI", PI = "PI", HERMES = "HERMES", KIRO_CLI = "KIRO_CLI", DEEPSEEK_HARNESS = "DEEPSEEK_HARNESS" }
+export enum BaseCodingAgent { CLAUDE_CODE = "CLAUDE_CODE", AMP = "AMP", GEMINI = "GEMINI", CODEX = "CODEX", OPENCODE = "OPENCODE", CURSOR_AGENT = "CURSOR_AGENT", QWEN_CODE = "QWEN_CODE", COPILOT = "COPILOT", DROID = "DROID", KIMI_CODE = "KIMI_CODE", QODER_CLI = "QODER_CLI", PI = "PI", HERMES = "HERMES", KIRO_CLI = "KIRO_CLI", DEEPSEEK_HARNESS = "DEEPSEEK_HARNESS" }
 
-export type CodingAgent = { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "OPEN_TEAMS_CLI": OpenTeamsCli } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness };
+export type CodingAgent = { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness };
 
 export type SlashCommandDescription = {
 /**
@@ -1528,7 +1380,7 @@ executor: BaseCodingAgent,
  */
 variant: string | null, };
 
-export type ExecutorConfig = { [key in string]?: { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "OPEN_TEAMS_CLI": OpenTeamsCli } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness } };
+export type ExecutorConfig = { [key in string]?: { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness } };
 
 export type ExecutorConfigs = { executors: { [key in BaseCodingAgent]?: ExecutorConfig }, };
 
@@ -1557,16 +1409,6 @@ export type CursorAgent = { append_prompt: AppendPrompt, force?: boolean | null,
 export type Copilot = { append_prompt: AppendPrompt, model?: string | null, allow_all_tools?: boolean | null, allow_tool?: string | null, deny_tool?: string | null, add_dir?: Array<string> | null, disable_mcp_server?: Array<string> | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
 
 export type Opencode = { append_prompt: AppendPrompt, model?: string | null, variant?: string | null, agent?: string | null,
-/**
- * Auto-approve agent actions
- */
-auto_approve: boolean,
-/**
- * Enable auto-compaction when the context length approaches the model's context window limit
- */
-auto_compact: boolean, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
-
-export type OpenTeamsCli = { append_prompt: AppendPrompt, model?: string | null, variant?: string | null, agent?: string | null,
 /**
  * Auto-approve agent actions
  */

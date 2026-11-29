@@ -8,9 +8,6 @@ import type {
   CustomProviderProbeResponse,
   ModelInfo,
   ProviderInfo,
-  RestartCliResponse,
-  SyncToCliRequest,
-  SyncToCliResponse,
   ValidateProviderRequest,
   ValidateProviderResponse,
 } from './cliConfigTypes';
@@ -27,19 +24,6 @@ export const cliConfigApi = {
       body: JSON.stringify(data),
     });
     return handleApiResponse<CliConfig>(r);
-  },
-  syncToCli: async (data?: SyncToCliRequest): Promise<SyncToCliResponse> => {
-    const r = await makeRequest('/api/config/cli/sync-to-cli', {
-      method: 'POST',
-      body: JSON.stringify(data ?? {}),
-    });
-    return handleApiResponse<SyncToCliResponse>(r);
-  },
-  restartService: async (): Promise<RestartCliResponse> => {
-    const r = await makeRequest('/api/config/cli/restart-service', {
-      method: 'POST',
-    });
-    return handleApiResponse<RestartCliResponse>(r);
   },
   listProviders: async (): Promise<ProviderInfo[]> => {
     const r = await makeRequest('/api/config/cli/providers');

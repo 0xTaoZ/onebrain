@@ -1020,8 +1020,6 @@ fn runtime_usage_support(runner_type: Option<&str>) -> RuntimeUsageSupport {
         || runner.contains("amp")
         || runner.contains("codex")
         || runner.contains("opencode")
-        || runner.contains("openteams_cli")
-        || runner.contains("open_teams_cli")
     {
         return RuntimeUsageSupport::NativeUsage;
     }
@@ -1643,7 +1641,7 @@ mod tests {
             vec![row(
                 "m1",
                 "run-1",
-                "openteams_cli",
+                "opencode",
                 None,
                 serde_json::json!({
                     "token_usage": {
@@ -2166,10 +2164,6 @@ mod tests {
         );
         assert_eq!(
             runtime_usage_support(Some("opencode")),
-            RuntimeUsageSupport::NativeUsage
-        );
-        assert_eq!(
-            runtime_usage_support(Some("openteams_cli")),
             RuntimeUsageSupport::NativeUsage
         );
         assert_eq!(

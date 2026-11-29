@@ -44,10 +44,7 @@ export const normalizeRunnerType = (
   value?: string | null,
 ): BaseCodingAgent | null => {
   if (!value) return null;
-  let normalized = value.trim().replaceAll("-", "_").toUpperCase();
-  if (normalized === "OPENTEAMS_CLI") {
-    normalized = "OPEN_TEAMS_CLI";
-  }
+  const normalized = value.trim().replaceAll("-", "_").toUpperCase();
   const known: BaseCodingAgent[] = [
     "CLAUDE_CODE",
     "AMP",
@@ -56,7 +53,6 @@ export const normalizeRunnerType = (
     "HERMES",
     "CODEX",
     "OPENCODE",
-    "OPEN_TEAMS_CLI",
     "CURSOR_AGENT",
     "QWEN_CODE",
     "COPILOT",

@@ -722,7 +722,7 @@ impl WorkflowOrchestrator {
         let waiting_execution = if execution.status == WorkflowExecutionStatus::Waiting {
             execution.clone()
         } else {
-            let transitioned = reducer::transition_execution_with_context(
+            reducer::transition_execution_with_context(
                 pool,
                 &execution,
                 WorkflowExecutionStatus::Waiting,
@@ -730,8 +730,7 @@ impl WorkflowOrchestrator {
                 Some(REASON),
             )
             .await?
-            .entity;
-            transitioned
+            .entity
         };
 
         for step in &steps {

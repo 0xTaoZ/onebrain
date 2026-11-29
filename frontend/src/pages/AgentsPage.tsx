@@ -67,7 +67,6 @@ import geminiSchema from "../../../shared/schemas/gemini.json";
 import hermesSchema from "../../../shared/schemas/hermes.json";
 import kimiCodeSchema from "../../../shared/schemas/kimi_code.json";
 import kiroCliSchema from "../../../shared/schemas/kiro_cli.json";
-import openTeamsCliSchema from "../../../shared/schemas/open_teams_cli.json";
 import opencodeSchema from "../../../shared/schemas/opencode.json";
 import piSchema from "../../../shared/schemas/pi.json";
 import qoderCliSchema from "../../../shared/schemas/qoder_cli.json";
@@ -153,10 +152,6 @@ const agentBrandMarks: Record<BaseCodingAgent, AgentBrandMark> = {
     logoMode: "mask",
     logoClassName: "h-8 w-8",
   },
-  OPEN_TEAMS_CLI: {
-    title: "OneBrain CLI",
-    logoSrc: "/logos/onebrain-logo.png",
-  },
   PI: {
     title: "Pi",
     logoSrc: "/logos/pi-logo.svg",
@@ -204,7 +199,6 @@ const agentConfigSchemas: Record<BaseCodingAgent, AgentJsonSchema> = {
   KIMI_CODE: kimiCodeSchema,
   KIRO_CLI: kiroCliSchema,
   OPENCODE: opencodeSchema,
-  OPEN_TEAMS_CLI: openTeamsCliSchema,
   PI: piSchema,
   QODER_CLI: qoderCliSchema,
   QWEN_CODE: qwenCodeSchema,
@@ -227,13 +221,8 @@ const hiddenConfigFields = new Set([
 ]);
 const nullOptionId = "__openteams_null__";
 
-const isHiddenConfigField = (
-  runner: BaseCodingAgent,
-  fieldKey: string,
-): boolean =>
-  hiddenConfigFields.has(fieldKey) ||
-  (runner === "OPEN_TEAMS_CLI" &&
-    (fieldKey === "variant" || fieldKey === "agent"));
+const isHiddenConfigField = (fieldKey: string): boolean =>
+  hiddenConfigFields.has(fieldKey);
 
 const isAcpRunner = (runner: BaseCodingAgent): boolean =>
   runner === "DEEPSEEK_HARNESS" ||
@@ -1226,7 +1215,7 @@ function AgentConfigSidebar({
   onDiagnosticsLoadedRef.current = onDiagnosticsLoaded;
   const schemaFields = Object.entries(schema.properties ?? {}).filter(
     ([fieldKey]) =>
-      !isHiddenConfigField(runner.runner_type, fieldKey) &&
+      !isHiddenConfigField(fieldKey) &&
       !(fieldKey === "acp" && isAcpRunner(runner.runner_type)),
   );
   const currentDiagnostics =

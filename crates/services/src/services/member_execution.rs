@@ -383,10 +383,7 @@ fn resolve_acp_mcp_policy(tools_enabled: &serde_json::Value) -> AcpMcpPolicy {
 
 pub fn parse_runner_type(raw: &str) -> Result<BaseCodingAgent> {
     let trimmed = raw.trim();
-    let mut normalized = trimmed.replace(['-', ' '], "_").to_ascii_uppercase();
-    if normalized == "OPENTEAMS_CLI" {
-        normalized = "OPEN_TEAMS_CLI".to_string();
-    }
+    let normalized = trimmed.replace(['-', ' '], "_").to_ascii_uppercase();
     BaseCodingAgent::from_str(&normalized).map_err(|_| anyhow!("unknown runner type: {trimmed}"))
 }
 
@@ -508,13 +505,20 @@ mod tests {
     }
 
     #[test]
-    fn parses_openteams_cli_runner_aliases() {
+    fn rejects_removed_runner_types_without_panicking() {
         for raw in ["OPEN_TEAMS_CLI", "OPENTEAMS_CLI", "openteams-cli"] {
-            assert_eq!(
-                parse_runner_type(raw).expect("parse runner"),
-                RunnerKind::OpenTeamsCli
-            );
+            let error = parse_runner_type(raw).expect_err("removed runner must be rejected");
+            assert!(error.to_string().contains("unknown runner type"));
         }
+        assert_eq!(
+            parse_runner_type("open-code").ok(),
+            None,
+            "only real runner names are accepted"
+        );
+        assert_eq!(
+            parse_runner_type("claude-code").expect("parse runner"),
+            RunnerKind::ClaudeCode
+        );
     }
 
     #[test]

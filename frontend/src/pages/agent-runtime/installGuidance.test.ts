@@ -72,10 +72,6 @@ for (const runner of guidedRunners) {
     getInstallGuideEntry(runner) !== null,
   );
 }
-check(
-  "bundled OPEN_TEAMS_CLI has no guide entry",
-  getInstallGuideEntry("OPEN_TEAMS_CLI") === null,
-);
 
 // --- Platform detection ------------------------------------------------
 

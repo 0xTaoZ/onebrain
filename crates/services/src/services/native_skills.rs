@@ -199,13 +199,6 @@ static RUNNER_COMPAT_MAP: Lazy<Vec<(&'static str, AgentCompatEntry)>> = Lazy::ne
             },
         ),
         (
-            "OPENTEAMS_CLI",
-            AgentCompatEntry {
-                compatible_id: "openteams-cli",
-                agent_dir_id: "agents",
-            },
-        ),
-        (
             "PI",
             AgentCompatEntry {
                 compatible_id: "pi",

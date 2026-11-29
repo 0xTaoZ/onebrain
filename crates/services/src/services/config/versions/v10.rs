@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Error;
-use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
+use executors::profile::ExecutorProfileId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utils::{path::home_directory, text::sanitize_member_handle};
@@ -355,6 +355,7 @@ fn validate_stroke(stroke: &str) -> Result<(), ConfigError> {
 pub struct Config {
     pub config_version: String,
     pub theme: ThemeMode,
+    #[serde(deserialize_with = "super::deserialize_executor_profile")]
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
@@ -484,7 +485,7 @@ impl Default for Config {
         Self {
             config_version: "v10".to_string(),
             theme: ThemeMode::Paper,
-            executor_profile: ExecutorProfileId::new(BaseCodingAgent::OpenTeamsCli),
+            executor_profile: super::default_executor_profile(),
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
             notifications: NotificationConfig::default(),

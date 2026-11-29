@@ -152,7 +152,6 @@ fn supports_model(config: &CodingAgent) -> bool {
             | CodingAgent::Droid(_)
             | CodingAgent::KimiCode(_)
             | CodingAgent::QoderCli(_)
-            | CodingAgent::OpenTeamsCli(_)
             | CodingAgent::Pi(_)
             | CodingAgent::Hermes(_)
     )
@@ -210,11 +209,6 @@ pub fn with_model(config: &CodingAgent, model: &str) -> Option<CodingAgent> {
             let mut next = base.clone();
             next.model = Some(model);
             Some(CodingAgent::QoderCli(next))
-        }
-        CodingAgent::OpenTeamsCli(base) => {
-            let mut next = base.clone();
-            next.model = Some(model);
-            Some(CodingAgent::OpenTeamsCli(next))
         }
         CodingAgent::Pi(base) => {
             let mut next = base.clone();
@@ -284,12 +278,6 @@ fn with_thinking_or_variant(
             let mut next = base.clone();
             next.variant = Some(variant.to_string());
             Some(CodingAgent::Opencode(next))
-        }
-        CodingAgent::OpenTeamsCli(base) => {
-            let variant = model_variant.or(thinking_effort)?;
-            let mut next = base.clone();
-            next.variant = Some(variant.to_string());
-            Some(CodingAgent::OpenTeamsCli(next))
         }
         CodingAgent::Gemini(base) => {
             let effort = thinking_effort?;
@@ -482,18 +470,6 @@ mod tests {
         };
         assert_eq!(opencode.model.as_deref(), Some("openai/gpt-5.2-codex"));
         assert_eq!(opencode.variant.as_deref(), Some("thinking-high"));
-
-        let openteams_cli = with_member_execution_overrides(
-            &agent_from_json(serde_json::json!({ "OPEN_TEAMS_CLI": {} })),
-            Some("openai/gpt-5.2-codex"),
-            Some("thinking-high"),
-            None,
-        );
-        let CodingAgent::OpenTeamsCli(openteams_cli) = openteams_cli else {
-            panic!("expected OpenTeamsCli");
-        };
-        assert_eq!(openteams_cli.model.as_deref(), Some("openai/gpt-5.2-codex"));
-        assert_eq!(openteams_cli.variant.as_deref(), Some("thinking-high"));
 
         let gemini = with_member_execution_overrides(
             &agent_from_json(serde_json::json!({ "GEMINI": {} })),

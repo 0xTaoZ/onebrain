@@ -301,7 +301,6 @@ export const getMissingRuntimeTools = (
   return missing;
 };
 
-/** Bundled runtimes (OpenTeams CLI) ship with the app and need no setup. */
 export const runnerNeedsInstall = (
   runner: Pick<AgentRuntimeStatus, "installed">,
 ): boolean => !runner.installed;

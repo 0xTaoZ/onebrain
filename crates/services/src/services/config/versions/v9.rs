@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Error};
 use db::models::member_execution_config::MemberExecutionConfig;
-use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
+use executors::profile::ExecutorProfileId;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utils::{path::home_directory, text::sanitize_member_handle};
@@ -450,6 +450,7 @@ fn default_chat_presets() -> ChatPresetsConfig {
 pub struct Config {
     pub config_version: String,
     pub theme: ThemeMode,
+    #[serde(deserialize_with = "super::deserialize_executor_profile")]
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
@@ -590,7 +591,7 @@ impl Default for Config {
         Self {
             config_version: "v9".to_string(),
             theme: ThemeMode::Light,
-            executor_profile: ExecutorProfileId::new(BaseCodingAgent::OpenTeamsCli),
+            executor_profile: super::default_executor_profile(),
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
             notifications: NotificationConfig::default(),

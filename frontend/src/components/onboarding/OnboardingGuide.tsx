@@ -210,7 +210,7 @@ const scenarioDefinitions: ScenarioDefinition[] = [
     members: [
       { member: 'Lead Agent', runner_type: 'codex', model_name: 'gpt-5' },
       { member: 'Frontend Engineer', runner_type: 'claude_code', model_name: 'claude-sonnet' },
-      { member: 'Backend Engineer', runner_type: 'openteams_cli', model_name: 'gpt-5' },
+      { member: 'Backend Engineer', runner_type: 'codex', model_name: 'gpt-5' },
       { member: 'QA Reviewer', runner_type: 'gemini', model_name: 'gemini-2.5-pro' },
     ],
   },
@@ -243,7 +243,7 @@ const scenarioDefinitions: ScenarioDefinition[] = [
     members: [
       { member: 'Research Lead', runner_type: 'gemini', model_name: 'gemini-2.5-pro' },
       { member: 'Analyst', runner_type: 'claude_code', model_name: 'claude-sonnet' },
-      { member: 'Report Writer', runner_type: 'openteams_cli', model_name: 'gpt-5' },
+      { member: 'Report Writer', runner_type: 'claude_code', model_name: 'claude-sonnet' },
     ],
   },
   {
@@ -257,7 +257,7 @@ const scenarioDefinitions: ScenarioDefinition[] = [
     teamFallback: 'General collaboration team',
     Icon: Ellipsis,
     members: [
-      { member: 'General Lead', runner_type: 'openteams_cli', model_name: 'gpt-5' },
+      { member: 'General Lead', runner_type: 'claude_code', model_name: 'claude-sonnet' },
       { member: 'Executor', runner_type: 'codex', model_name: 'gpt-5' },
     ],
   },
@@ -267,7 +267,6 @@ const fallbackRunnerOptions: DropdownSelectOption[] = [
   { id: 'codex', label: 'Codex' },
   { id: 'claude_code', label: 'Claude Code' },
   { id: 'gemini', label: 'Gemini CLI' },
-  { id: 'openteams_cli', label: 'OneBrain CLI' },
   { id: 'qwen_code', label: 'Qwen Code' },
   { id: 'opencode', label: 'OpenCode' },
 ];

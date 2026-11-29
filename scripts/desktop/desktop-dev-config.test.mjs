@@ -29,14 +29,9 @@ test('desktop:dev prepares the sidecar before launching tauri dev', () => {
   );
 });
 
-test('desktop:dev skips cli sidecar build and uses the dev-specific tauri config', () => {
+test('desktop:dev uses the dev-specific tauri config', () => {
   const desktopDev = packageJson.scripts['desktop:dev'];
 
-  assert.match(
-    desktopDev,
-    /prepare-sidecar\.js --debug --skip-cli/,
-    'desktop:dev should skip openteams-cli sidecar preparation in debug mode'
-  );
   assert.match(
     desktopDev,
     /tauri dev --config src-tauri\/tauri\.dev\.conf\.json/,
@@ -69,7 +64,7 @@ test('beforeDevCommand does not prepare the sidecar during tauri dev startup', (
   );
 });
 
-test('tauri dev override keeps bundle identifier while narrowing external bins', () => {
+test('tauri dev override keeps bundle identifier and external bins', () => {
   const expected = structuredClone(tauriConfig);
   expected.tauri.bundle.externalBin = ['bin/server'];
 

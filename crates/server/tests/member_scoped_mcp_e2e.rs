@@ -1,5 +1,5 @@
 #![cfg(feature = "qa-mode")]
-//! 15-runner offline member-scoped MCP E2E registry.
+//! 14-runner offline member-scoped MCP E2E registry.
 //!
 //! This suite exercises the production chat/workflow run-preparation chain
 //! (`services::member_execution::build_effective_member_executor_for_run`, the
@@ -9,7 +9,7 @@
 //!   - stdio streaming:      CLAUDE_CODE, AMP, CURSOR_AGENT, COPILOT, DROID
 //!   - ACP stdio:            GEMINI, KIRO_CLI, QWEN_CODE, KIMI_CODE, QODER_CLI, PI, HERMES
 //!   - Codex app-server:     CODEX
-//!   - OpenCode local HTTP:  OPENCODE, OPEN_TEAMS_CLI
+//!   - OpenCode local HTTP:  OPENCODE
 //!
 //! The fixtures under `crates/executors/tests/fixtures/member_scoped_mcp/`
 //! replace only the external CLI protocol implementation. HTTP/DB/session/
@@ -69,7 +69,7 @@ enum ProtocolFamily {
     AcpStdio,
     /// Codex app-server JSON-RPC over the process stdio.
     CodexAppServer,
-    /// OpenCode/OpenTeams local HTTP server driven by the production SDK.
+    /// OpenCode local HTTP server driven by the production SDK.
     LocalHttp,
 }
 
@@ -147,14 +147,6 @@ const MCP_E2E_REGISTRY: &[CliMcpE2eCase] = &[
         fixture_mode: "http",
         carrier: "OPENCODE_CONFIG_CONTENT -> config.mcp + XDG_CONFIG_HOME + OPENCODE_DISABLE_PROJECT_CONFIG",
         global_config_rel: ".config/opencode/opencode.json",
-    },
-    CliMcpE2eCase {
-        runner: BaseCodingAgent::OpenTeamsCli,
-        family: ProtocolFamily::LocalHttp,
-        fixture_binary: "openteams-cli",
-        fixture_mode: "http",
-        carrier: "OPENTEAMS_CONFIG_CONTENT -> config.mcp (openteams-cli serve)",
-        global_config_rel: ".openteams/openteams.json",
     },
     CliMcpE2eCase {
         runner: BaseCodingAgent::CursorAgent,
@@ -303,13 +295,13 @@ fn verify_registry_gate(reports: &mut Vec<String>) -> Result<(), String> {
             "DEEPSEEK_HARNESS must not support MCP; got {deepseek:?}"
         ));
     }
-    if production.len() != 15 {
+    if production.len() != 14 {
         return Err(format!(
-            "expected exactly 15 MCP-capable production runners; got {}",
+            "expected exactly 14 MCP-capable production runners; got {}",
             production.len()
         ));
     }
-    reports.push("registry gate: PASS (15 runners, DeepSeek false, diff empty)".to_string());
+    reports.push("registry gate: PASS (14 runners, DeepSeek false, diff empty)".to_string());
     Ok(())
 }
 
@@ -359,7 +351,6 @@ fn install_fixture_bin(root: &Path) -> PathBuf {
         ("claude", &claude_source),
         ("codex", &codex_source),
         ("opencode", &http_source),
-        ("openteams-cli", &http_source),
     ] {
         let path = bin.join(name);
         write_executable(&path, source, 0o755);
@@ -2034,7 +2025,7 @@ fn write_native_global_mcp(
             "{{\"amp.mcpServers\": {{\"migrated-mcp\": {{\"type\":\"local\",\"command\":\"node\",\"args\":[\"{}\"],\"env\":{{\"MCP_SERVER_FAKE_SECRET\":\"{secret}\"}}}}}}}}\n",
             server_script.display()
         ),
-        BaseCodingAgent::Opencode | BaseCodingAgent::OpenTeamsCli => format!(
+        BaseCodingAgent::Opencode => format!(
             "{{\"mcp\": {{\"migrated-mcp\": {{\"type\":\"local\",\"command\":[\"node\",\"{}\"],\"env\":{{\"MCP_SERVER_FAKE_SECRET\":\"{secret}\"}}}}}}}}\n",
             server_script.display()
         ),
@@ -2330,9 +2321,9 @@ fn main() {
             "execution counts: {:?} (total {total_executed} runner x scenario executions)",
             counters
         ));
-        if total_executed != 15 * 10 {
+        if total_executed != 14 * 10 {
             failures.push(format!(
-                "expected 150 runner x scenario executions, got {total_executed}"
+                "expected 140 runner x scenario executions, got {total_executed}"
             ));
         }
         if counters.len() != 10 {
@@ -2372,7 +2363,7 @@ fn main() {
 
     if failures.is_empty() {
         println!(
-            "member_scoped_mcp_e2e: ALL 15 runners x 10 scenarios PASSED (offline, deterministic)"
+            "member_scoped_mcp_e2e: ALL 14 runners x 10 scenarios PASSED (offline, deterministic)"
         );
         std::process::exit(0);
     }

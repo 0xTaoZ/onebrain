@@ -937,7 +937,7 @@ async fn run_workflow_agent_prompt_inner(
             }
             Ok(ExecutorWaitEvent::CancelRequested) => {
                 interrupted = true;
-                // Give SDK-backed executors (notably OpenTeams CLI) a short
+                // Give SDK-backed executors (notably OpenCode) a short
                 // grace window to send their session abort request while the
                 // local server is still alive. Killing the server first can
                 // leave the persisted CLI session busy and break a retry.

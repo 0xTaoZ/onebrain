@@ -1,7 +1,4 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, OnceLock},
-};
+use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
 use db::DBService;
@@ -11,7 +8,6 @@ use git::GitService;
 use services::services::{
     approvals::Approvals,
     chat_runner::ChatRunner,
-    cli_manager::CliManager,
     config::{Config, load_config_from_file, save_config_to_file},
     container::ContainerService,
     events::EventService,
@@ -47,7 +43,6 @@ pub struct LocalDeployment {
     chat_runner: ChatRunner,
     queued_message_service: QueuedMessageService,
     pty: PtyService,
-    cli_manager: Arc<OnceLock<CliManager>>,
 }
 
 #[async_trait]
@@ -219,7 +214,6 @@ impl Deployment for LocalDeployment {
             chat_runner,
             queued_message_service,
             pty,
-            cli_manager: Arc::new(OnceLock::new()),
         };
 
         Ok(deployment)
@@ -322,42 +316,10 @@ impl LocalDeployment {
             chat_runner,
             queued_message_service,
             pty,
-            cli_manager: Arc::new(OnceLock::new()),
         })
     }
 
     pub fn pty(&self) -> &PtyService {
         &self.pty
-    }
-
-    pub fn cli_manager(&self) -> &CliManager {
-        self.cli_manager.get_or_init(|| {
-            let cli_manager = CliManager::new();
-            if cli_manager.is_available() {
-                tracing::info!(
-                    "OpenTeams CLI binary found at {:?}",
-                    cli_manager.binary_path()
-                );
-            } else {
-                tracing::warn!("OpenTeams CLI binary not found; CLI features may be limited");
-            }
-            cli_manager
-        })
-    }
-
-    pub async fn start_cli(
-        &self,
-    ) -> Result<(String, u16), services::services::cli_manager::CliManagerError> {
-        self.cli_manager().start().await
-    }
-
-    pub async fn stop_cli(&self) -> Result<(), services::services::cli_manager::CliManagerError> {
-        self.cli_manager().stop().await
-    }
-
-    pub async fn restart_cli(
-        &self,
-    ) -> Result<(String, u16), services::services::cli_manager::CliManagerError> {
-        self.cli_manager().restart().await
     }
 }

@@ -119,7 +119,7 @@ mod tests {
         ChatAgent {
             id: Uuid::new_v4(),
             name: "backend".to_string(),
-            runner_type: "OPENTEAMS_CLI".to_string(),
+            runner_type: "OPENCODE".to_string(),
             system_prompt: "system".to_string(),
             tools_enabled: sqlx::types::Json(tools_enabled),
             model_name: model_name.map(str::to_string),

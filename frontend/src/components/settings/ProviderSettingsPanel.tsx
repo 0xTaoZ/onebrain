@@ -295,12 +295,6 @@ export function ProviderSettingsPanel() {
       const next = sanitizeConfig(config);
       next.provider.custom_providers = customProviderRecord;
       const saved = await cliConfigApi.updateConfig(next);
-      const defaultProviderId = next.provider.default;
-      await cliConfigApi.syncToCli({
-        custom_provider_id: isBuiltInProvider(defaultProviderId)
-          ? null
-          : defaultProviderId,
-      });
       if (options.silent) {
         setSavedConfig(cloneConfig(next));
       } else {
@@ -400,7 +394,7 @@ export function ProviderSettingsPanel() {
           <p className="mt-1 text-sm leading-relaxed text-[var(--provider-copy-dim)]">
             {copy(
               'keyStorageTip',
-              '配置openteams内置Agent(openteams-cli)的大模型服务供应商，所有配置信息均保存在本地。',
+              '配置 OneBrain 使用的大模型服务供应商，所有配置信息均保存在本地。',
             )}
           </p>
         </div>

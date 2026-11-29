@@ -15,8 +15,6 @@ const NAMES: Record<string, string> = {
   DEEPSEEK_HARNESS: 'DeepSeek Harness',
   CURSOR_AGENT: 'Cursor',
   COPILOT: 'Copilot',
-  OPENTEAMS_CLI: 'OneBrain CLI',
-  OPEN_TEAMS_CLI: 'OneBrain CLI',
   PI: 'Pi',
 };
 

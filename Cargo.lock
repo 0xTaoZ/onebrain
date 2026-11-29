@@ -2555,7 +2555,6 @@ dependencies = [
  "dirs 5.0.1",
  "enum_dispatch",
  "eventsource-stream",
- "fork_stream",
  "futures",
  "futures-io",
  "git",
@@ -2876,16 +2875,6 @@ name = "foreign-types-shared"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
-
-[[package]]
-name = "fork_stream"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc54cf296aa5a82dfffcc911fc7a37b0dcba605725bbb4db486f7b24d7667f9d"
-dependencies = [
- "futures",
- "pin-project",
-]
 
 [[package]]
 name = "form_urlencoded"
@@ -8208,7 +8197,6 @@ dependencies = [
  "git2",
  "hyper-util",
  "ignore",
- "jsonc-parser",
  "local-deployment",
  "mime_guess",
  "nix 0.29.0",
@@ -9884,7 +9872,6 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "ts-rs 11.0.1",
  "url",
  "uuid",

@@ -18,7 +18,7 @@ use executors::{
         ExecutorError, StandardCodingAgentExecutor, acp::AcpCapabilityProbe, codex::Codex,
         opencode::Opencode, pi::Pi,
     },
-    profile::{ExecutorConfig, ExecutorConfigs, ProfileError},
+    profile::{ExecutorConfig, ExecutorConfigs, ProfileError, deserialize_known_executor_map},
 };
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -263,9 +263,9 @@ struct AgentRuntimeDiscovery {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 struct AgentRuntimeStore {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_known_executor_map")]
     configs: HashMap<BaseCodingAgent, AgentRuntimeConfig>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_known_executor_map")]
     discoveries: HashMap<BaseCodingAgent, AgentRuntimeDiscovery>,
 }
 
@@ -1066,7 +1066,6 @@ fn version_command_base(executor: &CodingAgent) -> Option<String> {
         CodingAgent::Opencode(_) => {
             format!("npx -y opencode-ai@{}", Opencode::PACKAGE_VERSION)
         }
-        CodingAgent::OpenTeamsCli(_) => openteams_cli_binary_base(),
         CodingAgent::CursorAgent(_) => "cursor-agent".to_string(),
         CodingAgent::QwenCode(_) => "qwen".to_string(),
         CodingAgent::Copilot(_) => "copilot".to_string(),
@@ -1090,7 +1089,6 @@ fn cmd_overrides_for_executor(executor: &CodingAgent) -> Option<&CmdOverrides> {
         CodingAgent::Gemini(config) => Some(&config.cmd),
         CodingAgent::Codex(config) => Some(&config.cmd),
         CodingAgent::Opencode(config) => Some(&config.cmd),
-        CodingAgent::OpenTeamsCli(config) => Some(&config.cmd),
         CodingAgent::CursorAgent(config) => Some(&config.cmd),
         CodingAgent::QwenCode(config) => Some(&config.cmd),
         CodingAgent::Copilot(config) => Some(&config.cmd),
@@ -1105,58 +1103,6 @@ fn cmd_overrides_for_executor(executor: &CodingAgent) -> Option<&CmdOverrides> {
         CodingAgent::QaMock(_) => None,
         #[cfg(feature = "qa-mode")]
         CodingAgent::AcpQa(config) => Some(&config.cmd),
-    }
-}
-
-fn openteams_cli_binary_base() -> String {
-    let binary_name = if cfg!(windows) {
-        "openteams-cli.exe"
-    } else {
-        "openteams-cli"
-    };
-
-    if let Ok(path) = std::env::var("OPENTEAMS_CLI_PATH") {
-        let path = PathBuf::from(path);
-        if path.exists() {
-            return command_base_from_path(path);
-        }
-    }
-
-    if let Ok(exe_path) = std::env::current_exe()
-        && let Some(exe_dir) = exe_path.parent()
-    {
-        let bundled = exe_dir.join(binary_name);
-        if bundled.exists() {
-            return command_base_from_path(bundled);
-        }
-    }
-
-    if let Ok(cwd) = std::env::current_dir() {
-        let dev_binary = cwd.join("binaries").join(binary_name);
-        if dev_binary.exists() {
-            return command_base_from_path(dev_binary);
-        }
-    }
-
-    if let Some(home) = dirs::home_dir() {
-        let bundled = home.join(".openteams").join("bin").join(binary_name);
-        if bundled.exists() {
-            return command_base_from_path(bundled);
-        }
-    }
-
-    which::which("openteams-cli")
-        .ok()
-        .map(command_base_from_path)
-        .unwrap_or_else(|| "openteams-cli".to_string())
-}
-
-fn command_base_from_path(path: PathBuf) -> String {
-    let raw = path.to_string_lossy();
-    if raw.contains(' ') {
-        format!("\"{raw}\"")
-    } else {
-        raw.to_string()
     }
 }
 
@@ -1752,11 +1698,9 @@ fn reasoning_capability_for_runner(
         BaseCodingAgent::Gemini => Some(AgentRuntimeReasoningCapability::Effort {
             options: strings(["low", "medium", "high"]),
         }),
-        BaseCodingAgent::Opencode | BaseCodingAgent::OpenTeamsCli => {
-            Some(AgentRuntimeReasoningCapability::Effort {
-                options: strings(["thinking-low", "thinking-medium", "thinking-high"]),
-            })
-        }
+        BaseCodingAgent::Opencode => Some(AgentRuntimeReasoningCapability::Effort {
+            options: strings(["thinking-low", "thinking-medium", "thinking-high"]),
+        }),
         BaseCodingAgent::QwenCode => Some(AgentRuntimeReasoningCapability::Effort {
             options: strings(["low", "medium", "high", "xhigh", "max"]),
         }),
@@ -1863,7 +1807,6 @@ fn model_name(config: &CodingAgent) -> Option<&str> {
         CodingAgent::ClaudeCode(config) => config.model.as_deref(),
         CodingAgent::Gemini(config) => config.model.as_deref(),
         CodingAgent::Opencode(config) => config.model.as_deref(),
-        CodingAgent::OpenTeamsCli(config) => config.model.as_deref(),
         CodingAgent::QwenCode(config) => config.model.as_deref(),
         CodingAgent::CursorAgent(config) => config.model.as_deref(),
         CodingAgent::Copilot(config) => config.model.as_deref(),
@@ -2178,7 +2121,6 @@ mod tests {
         }
 
         for runner in [
-            BaseCodingAgent::OpenTeamsCli,
             BaseCodingAgent::CursorAgent,
             BaseCodingAgent::Droid,
             BaseCodingAgent::KimiCode,
@@ -3093,7 +3035,7 @@ mod tests {
 
     #[test]
     fn reconciled_discovery_applies_profile_changes_and_preserves_probe_models() {
-        let runner = BaseCodingAgent::OpenTeamsCli;
+        let runner = BaseCodingAgent::Opencode;
         let checked_at = Utc::now();
         let mut store = AgentRuntimeStore::default();
         store.discoveries.insert(
@@ -3103,7 +3045,7 @@ mod tests {
                     "provider/stale-model".to_string(),
                     "opencode/free-model".to_string(),
                 ],
-                version: Some("openteams-cli 1.2.3".to_string()),
+                version: Some("opencode 1.2.3".to_string()),
                 auth_state: Some(AgentRuntimeAuthState::Authenticated),
                 last_checked_at: checked_at,
                 last_error: None,
@@ -3128,7 +3070,7 @@ mod tests {
         );
 
         let discovery = store.discoveries.get(&runner).unwrap();
-        assert_eq!(discovery.version.as_deref(), Some("openteams-cli 1.2.3"));
+        assert_eq!(discovery.version.as_deref(), Some("opencode 1.2.3"));
         assert_eq!(
             discovery.auth_state,
             Some(AgentRuntimeAuthState::Authenticated)
@@ -3138,7 +3080,7 @@ mod tests {
 
     #[test]
     fn model_source_reports_none_when_no_models_are_available() {
-        let runner = BaseCodingAgent::OpenTeamsCli;
+        let runner = BaseCodingAgent::Opencode;
         let store = AgentRuntimeStore::default();
         let executor_config = ExecutorConfig::new_with_default(model_agent(None));
 
@@ -3146,6 +3088,31 @@ mod tests {
             model_source_for_runner(runner, &executor_config, &store),
             AgentRuntimeModelSource::None
         );
+    }
+
+    #[test]
+    fn runtime_store_skips_entries_for_removed_runners() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("runtime.json");
+        let mut store = AgentRuntimeStore::default();
+        store.configs.insert(
+            BaseCodingAgent::KimiCode,
+            default_config(BaseCodingAgent::KimiCode),
+        );
+        let mut value = serde_json::to_value(&store).unwrap();
+        value["configs"]["OPEN_TEAMS_CLI"] = value["configs"]["KIMI_CODE"].clone();
+        value["configs"]["OPEN_TEAMS_CLI"]["runner_type"] = serde_json::json!("OPEN_TEAMS_CLI");
+        value["discoveries"]["OPEN_TEAMS_CLI"] = serde_json::json!({
+            "models": [],
+            "last_checked_at": Utc::now(),
+        });
+        std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let restored = read_store(&path).expect("removed runner must not fail the store");
+
+        assert_eq!(restored.configs.len(), 1);
+        assert!(restored.configs.contains_key(&BaseCodingAgent::KimiCode));
+        assert!(restored.discoveries.is_empty());
     }
 
     #[test]
@@ -3373,20 +3340,18 @@ mod tests {
 
     #[test]
     fn reasoning_capabilities_include_opencode_family_effort() {
-        for runner in [BaseCodingAgent::Opencode, BaseCodingAgent::OpenTeamsCli] {
-            let capability = reasoning_capability_for_runner(runner)
-                .unwrap_or_else(|| panic!("{runner} should expose reasoning capability"));
-            assert_eq!(
-                capability,
-                AgentRuntimeReasoningCapability::Effort {
-                    options: vec![
-                        "thinking-low".to_string(),
-                        "thinking-medium".to_string(),
-                        "thinking-high".to_string(),
-                    ],
-                }
-            );
-        }
+        let capability = reasoning_capability_for_runner(BaseCodingAgent::Opencode)
+            .expect("Opencode should expose reasoning capability");
+        assert_eq!(
+            capability,
+            AgentRuntimeReasoningCapability::Effort {
+                options: vec![
+                    "thinking-low".to_string(),
+                    "thinking-medium".to_string(),
+                    "thinking-high".to_string(),
+                ],
+            }
+        );
     }
 
     #[test]
