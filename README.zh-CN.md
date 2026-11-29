@@ -66,7 +66,7 @@
 | | 一行命令安装（推荐） | 下载 `.dmg` |
 | --- | --- | --- |
 | **怎么装** | 粘贴到终端运行：<br>`curl -fsSL https://raw.githubusercontent.com/0xTaoZ/onebrain-rooms/main/install.sh \| bash` | 在 [Releases](https://github.com/0xTaoZ/onebrain-rooms/releases/latest) 下载 `OneBrain_x.y.z_aarch64.dmg`，打开后把 **OneBrain** 拖进「应用程序」 |
-| **第一次打开** | 直接就能打开。 | 如果 macOS 拦截，打开 **系统设置 → 隐私与安全性**，点 **仍要打开**。如果提示"已损坏"：`xattr -dr com.apple.quarantine /Applications/OneBrain.app` |
+| **第一次打开** | 直接就能打开。 | 如果 macOS 拦截，打开 **系统设置 → 隐私与安全性**，点 **仍要打开**。如果提示"已损坏"：`xattr -dr com.apple.quarantine /Applications/OneBrain.app`<br>图文步骤见 [请先读我](docs/install/OneBrain-Read-Me-First.pdf)（DMG 里也有一份）。 |
 | **需要** | Apple 芯片的 Mac（M1 及以后），以及至少一个已登录的编程 CLI：Claude Code、Codex 或 Gemini CLI | 同左 |
 
 OneBrain 直接用你已经装好的 CLI 和你自己的订阅，不碰你的密钥。装好后在「应用程序」里叫 **OneBrain**。

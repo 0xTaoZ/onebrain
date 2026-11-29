@@ -179,6 +179,7 @@ import type {
   UpdateOnboardingStateRequest,
   UpdatePlatform,
   VersionCheckResponse as SharedVersionCheckResponse,
+  ModelCatalog,
 } from "../../../shared/types";
 import {
   ApiError,
@@ -585,6 +586,14 @@ export const agentRuntimeApi = {
     const result = await handleApiResponse<AgentRuntimeRefreshResponse>(r);
     invalidateAgentRuntimeDiagnostics();
     return result;
+  },
+  // Models and thinking-effort levels this machine offers for one runner.
+  modelCatalog: async (runner: string): Promise<ModelCatalog> => {
+    const r = await makeRequest(
+      `/api/agents/model-catalog/${encodeURIComponent(runner)}`,
+      { cache: "no-store" },
+    );
+    return handleApiResponse<ModelCatalog>(r);
   },
   refreshLight: async (): Promise<AgentRuntimeRefreshResponse> => {
     const r = await makeRequest("/api/agents/runtime/refresh/light", {

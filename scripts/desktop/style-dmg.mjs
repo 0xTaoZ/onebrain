@@ -80,6 +80,37 @@ function run(command, args) {
   execFileSync(command, args, { stdio: 'inherit' });
 }
 
+// The first-launch guide for unsigned builds, shown next to the app.
+export const installGuideSource = join(
+  root,
+  'docs',
+  'install',
+  'OneBrain-Read-Me-First.pdf'
+);
+export const installGuideName = 'Read Me First 请先读我.pdf';
+// Below the app and Applications icons, under the hint in the background.
+export const installGuidePosition = { x: 330, y: 440 };
+
+function placeInstallGuide(mountPath) {
+  const script = [
+    'tell application "Finder"',
+    `  set dmgFolder to (POSIX file ${JSON.stringify(mountPath)} as alias)`,
+    '  open dmgFolder',
+    '  delay 1',
+    `  set position of item ${JSON.stringify(installGuideName)} of dmgFolder to {${installGuidePosition.x}, ${installGuidePosition.y}}`,
+    '  update dmgFolder without registering applications',
+    // Give Finder time to write .DS_Store before the volume is detached.
+    '  delay 2',
+    'end tell',
+  ].join('\n');
+  try {
+    execFileSync('/usr/bin/osascript', ['-e', script], { stdio: 'inherit' });
+  } catch (error) {
+    // The guide is still in the DMG; Finder only places it elsewhere.
+    console.warn(`Could not position the install guide: ${error.message}`);
+  }
+}
+
 function findMountedApp(mountPath) {
   const appNames = readdirSync(mountPath).filter((name) => name.endsWith('.app'));
   if (appNames.length !== 1) {
@@ -131,7 +162,22 @@ export function styleDmg({ dmg, app = null, output = null }) {
       run('/usr/bin/ditto', [app, join(mountPath, mountedAppName)]);
     }
 
+    if (!existsSync(installGuideSource)) {
+      throw new Error(
+        `Install guide not found: ${installGuideSource}. Run scripts/desktop/build-install-guide.sh`
+      );
+    }
     const volumeIcon = join(mountPath, '.VolumeIcon.icns');
+    // Opening the volume in Finder to place the guide can drop the volume
+    // icon, so keep a copy and put it back afterwards.
+    const savedVolumeIcon = join(workDir, 'VolumeIcon.icns');
+    if (existsSync(volumeIcon)) copyFileSync(volumeIcon, savedVolumeIcon);
+    copyFileSync(installGuideSource, join(mountPath, installGuideName));
+    placeInstallGuide(mountPath);
+    if (!existsSync(volumeIcon) && existsSync(savedVolumeIcon)) {
+      copyFileSync(savedVolumeIcon, volumeIcon);
+    }
+
     if (!existsSync(volumeIcon)) {
       throw new Error(`Volume icon not found in DMG: ${volumeIcon}`);
     }

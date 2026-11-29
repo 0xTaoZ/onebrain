@@ -330,7 +330,7 @@ impl StandardCodingAgentExecutor for Gemini {
             self.default_mcp_config_path(),
             dirs::home_dir().map(|home| home.join(".gemini").join("settings.jsonc")),
         ]);
-        discover_from_sources(
+        let discovered = discover_from_sources(
             current_dir,
             &runtime_env,
             &self.cmd,
@@ -339,7 +339,18 @@ impl StandardCodingAgentExecutor for Gemini {
             cli_model_commands(Self::BASE_COMMAND, &self.cmd),
             &[ProviderKind::Google],
         )
-        .await
+        .await?;
+        // The installed CLI's own model constants come first; configured or
+        // discovered names that are not among them are kept after.
+        let mut models: Vec<String> = crate::model_catalog::local_catalog("GEMINI")
+            .map(|catalog| catalog.models.into_iter().map(|model| model.id).collect())
+            .unwrap_or_default();
+        for model in discovered.into_iter().flatten() {
+            if !models.contains(&model) {
+                models.push(model);
+            }
+        }
+        Ok((!models.is_empty()).then_some(models))
     }
 
     async fn probe_acp(

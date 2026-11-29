@@ -30,6 +30,16 @@ pub fn router() -> Router<DeploymentImpl> {
             "/agents/runtime/{runner}/diagnostics",
             get(get_runtime_diagnostics),
         )
+        .route("/agents/model-catalog/{runner}", get(get_model_catalog))
+}
+
+/// Models and thinking-effort levels this machine offers for one runner.
+async fn get_model_catalog(
+    Path(runner): Path<BaseCodingAgent>,
+) -> Result<ResponseJson<ApiResponse<executors::model_catalog::ModelCatalog>>, ApiError> {
+    Ok(ResponseJson(ApiResponse::success(
+        services::services::model_choice::catalog_for(runner).await,
+    )))
 }
 
 #[derive(Debug, Default, Deserialize)]

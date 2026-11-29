@@ -26,6 +26,7 @@ pub mod inbox;
 pub mod local_user;
 pub mod member_execution;
 pub mod member_scoped_mcp_migration;
+pub mod model_choice;
 pub use build_stats::{model_pricing_sync, project_stats, token_cost_stats};
 pub mod native_skills;
 pub mod notification;

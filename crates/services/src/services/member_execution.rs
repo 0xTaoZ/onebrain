@@ -404,11 +404,20 @@ fn resolve_model_name(
     member_config: &MemberExecutionConfig,
     has_member_config: bool,
 ) -> Option<String> {
-    if has_member_config {
-        member_config.model_name.clone()
-    } else {
-        normalize_optional_string(agent.model_name.clone())
+    let agent_model = normalize_optional_string(agent.model_name.clone());
+    if !has_member_config {
+        return agent_model;
     }
+    if let Some(model) = normalize_optional_string(member_config.model_name.clone()) {
+        return Some(model);
+    }
+    // A member that only sets a thinking effort keeps the agent's model. It
+    // falls back to the CLI default only after switching to another runner,
+    // where the agent's model would not exist.
+    let same_runner = member_config.runner_type.is_none_or(|runner| {
+        parse_runner_type(&agent.runner_type).is_ok_and(|agent_runner| agent_runner == runner)
+    });
+    if same_runner { agent_model } else { None }
 }
 
 fn normalize_optional_string(value: Option<String>) -> Option<String> {
@@ -502,6 +511,38 @@ mod tests {
         assert_eq!(resolved.model_name.as_deref(), Some("gemini-3-pro-preview"));
         assert_eq!(resolved.thinking_effort.as_deref(), Some("high"));
         assert_eq!(resolved.profile_id.to_string(), "GEMINI");
+    }
+
+    #[test]
+    fn effort_only_member_keeps_the_agent_model() {
+        let resolved = resolve_effective_member_execution_config(
+            &agent(),
+            &session_agent(MemberExecutionConfig {
+                thinking_effort: Some("medium".to_string()),
+                ..Default::default()
+            }),
+        )
+        .expect("resolve config");
+
+        assert!(resolved.has_member_config);
+        assert_eq!(resolved.model_name.as_deref(), Some("legacy-model"));
+        assert_eq!(resolved.thinking_effort.as_deref(), Some("medium"));
+    }
+
+    #[test]
+    fn switching_runner_drops_the_other_runners_model() {
+        let resolved = resolve_effective_member_execution_config(
+            &agent(),
+            &session_agent(MemberExecutionConfig {
+                runner_type: Some(RunnerKind::ClaudeCode),
+                thinking_effort: Some("high".to_string()),
+                ..Default::default()
+            }),
+        )
+        .expect("resolve config");
+
+        assert_eq!(resolved.runner_type, RunnerKind::ClaudeCode);
+        assert_eq!(resolved.model_name, None);
     }
 
     #[test]

@@ -100,6 +100,8 @@ export interface Message {
   text: string;
   cost?: string;
   model?: string;
+  /** The model the member asked for, when the run recorded it. */
+  requestedModel?: string;
   clientMessageId?: string;
   mentions?: string[];
   quotedMessage?: QuotedMessageReference;
@@ -1042,10 +1044,7 @@ export interface CreateChatSessionAgentRequest {
   allowed_skill_ids: string[] | null;
 }
 
-export interface UpdateChatSessionAgentRequest {
-  workspace_path: string | null;
-  allowed_skill_ids: string[] | null;
-}
+export type { UpdateChatSessionAgentRequest } from '../../shared/types';
 
 // ----- Skills ----------------------------------------------------------------
 

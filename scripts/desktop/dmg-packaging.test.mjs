@@ -18,7 +18,7 @@ import { findDmgFiles, parseArgs, styleDmg } from './style-dmg.mjs';
 const root = process.cwd();
 const expectedDmgConfig = {
   background: 'dmg/background.png',
-  windowSize: { width: 660, height: 400 },
+  windowSize: { width: 660, height: 540 },
   appPosition: { x: 180, y: 212 },
   applicationFolderPosition: { x: 480, y: 212 },
 };
