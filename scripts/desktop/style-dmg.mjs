@@ -88,27 +88,57 @@ export const installGuideSource = join(
   'OneBrain-Read-Me-First.pdf'
 );
 export const installGuideName = 'Read Me First 请先读我.pdf';
+// Finder layout of the DMG window. It must match src-tauri/tauri.conf.json
+// (bundle.dmg) and src-tauri/dmg/background.png, which is 660x600.
+export const dmgLayout = {
+  windowSize: { width: 660, height: 600 },
+  iconSize: 128,
+  appPosition: { x: 180, y: 212 },
+  applicationFolderPosition: { x: 480, y: 212 },
+};
 // Below the app and Applications icons, under the hint in the background.
 export const installGuidePosition = { x: 330, y: 440 };
+/**
+ * Arguments for the create-dmg script Tauri leaves next to its DMG
+ * (bundle_dmg.sh). Building the image in one pass writes the background,
+ * window size and every icon position together, so nothing depends on
+ * Finder saving a layout changed after the fact.
+ */
+export function createDmgArgs({ volumeName, volumeIcon, appName, output, sourceFolder }) {
+  const { windowSize, iconSize, appPosition, applicationFolderPosition } = dmgLayout;
+  const args = ['--volname', volumeName];
+  if (volumeIcon) args.push('--volicon', volumeIcon);
+  args.push(
+    '--background', dmgBackground,
+    '--window-size', String(windowSize.width), String(windowSize.height),
+    '--icon-size', String(iconSize),
+    '--icon', appName, String(appPosition.x), String(appPosition.y),
+    '--hide-extension', appName,
+    '--app-drop-link', String(applicationFolderPosition.x), String(applicationFolderPosition.y),
+    '--add-file', installGuideName, installGuideSource,
+    String(installGuidePosition.x), String(installGuidePosition.y),
+    '--no-internet-enable',
+    output,
+    sourceFolder
+  );
+  return args;
+}
 
-function placeInstallGuide(mountPath) {
-  const script = [
-    'tell application "Finder"',
-    `  set dmgFolder to (POSIX file ${JSON.stringify(mountPath)} as alias)`,
-    '  open dmgFolder',
-    '  delay 1',
-    `  set position of item ${JSON.stringify(installGuideName)} of dmgFolder to {${installGuidePosition.x}, ${installGuidePosition.y}}`,
-    '  update dmgFolder without registering applications',
-    // Give Finder time to write .DS_Store before the volume is detached.
-    '  delay 2',
-    'end tell',
-  ].join('\n');
-  try {
-    execFileSync('/usr/bin/osascript', ['-e', script], { stdio: 'inherit' });
-  } catch (error) {
-    // The guide is still in the DMG; Finder only places it elsewhere.
-    console.warn(`Could not position the install guide: ${error.message}`);
+export const dmgBackground = join(root, 'src-tauri', 'dmg', 'background.png');
+
+function volumeNameOf(mountPath) {
+  const info = execFileSync('/usr/sbin/diskutil', ['info', mountPath], { encoding: 'utf8' });
+  const match = info.match(/^\s*Volume Name:\s*(.+)$/m);
+  if (!match) throw new Error(`Could not read the volume name of ${mountPath}`);
+  return match[1].trim();
+}
+
+function findBundleDmgScript(dmg) {
+  for (const directory of [dirname(dmg), defaultDmgDir]) {
+    const script = join(directory, 'bundle_dmg.sh');
+    if (existsSync(script)) return script;
   }
+  throw new Error('bundle_dmg.sh not found next to the DMG. Build with `pnpm tauri build --bundles app,dmg` first.');
 }
 
 function findMountedApp(mountPath) {
@@ -121,91 +151,92 @@ function findMountedApp(mountPath) {
   return join(mountPath, appNames[0]);
 }
 
+/**
+ * create-dmg leaves the volume icon and background folder visible to anyone
+ * who shows hidden files. Set the invisible flag on them; this only touches
+ * file attributes, so the Finder layout in .DS_Store stays as written.
+ */
+function hideVolumeFiles(dmgPath, workDir) {
+  const writable = join(workDir, 'hide.dmg');
+  const mount = join(workDir, 'hide-mount');
+  mkdirSync(mount);
+  run('/usr/bin/hdiutil', ['convert', dmgPath, '-format', 'UDRW', '-o', writable]);
+  run('/usr/bin/hdiutil', [
+    'attach', '-readwrite', '-nobrowse', '-noverify', '-noautoopen',
+    '-mountpoint', mount, writable,
+  ]);
+  try {
+    for (const name of ['.VolumeIcon.icns', '.background']) {
+      const path = join(mount, name);
+      if (existsSync(path)) run('/usr/bin/SetFile', ['-a', 'V', path]);
+    }
+    rmSync(join(mount, '.fseventsd'), { recursive: true, force: true });
+  } finally {
+    run('/usr/bin/hdiutil', ['detach', mount]);
+  }
+  rmSync(dmgPath);
+  run('/usr/bin/hdiutil', [
+    'convert', writable, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-o', dmgPath,
+  ]);
+}
+
 export function styleDmg({ dmg, app = null, output = null }) {
   if (!existsSync(dmg)) throw new Error(`DMG not found: ${dmg}`);
   if (app && !existsSync(app)) throw new Error(`App bundle not found: ${app}`);
+  if (!existsSync(installGuideSource)) {
+    throw new Error(
+      `Install guide not found: ${installGuideSource}. Run scripts/desktop/build-install-guide.sh`
+    );
+  }
+  const bundleDmgScript = findBundleDmgScript(dmg);
 
   const outputPath = output ?? dmg;
-  const workDir = mkdtempSync(join(tmpdir(), 'openteams-dmg-'));
-  const writableDmg = join(workDir, 'writable.dmg');
-  const compressedDmg = join(workDir, 'styled.dmg');
-  const mountPath = join(workDir, 'mount');
+  const workDir = mkdtempSync(join(tmpdir(), 'onebrain-dmg-'));
+  const mountPath = join(workDir, 'template');
+  const sourceFolder = join(workDir, 'source');
+  const savedVolumeIcon = join(workDir, 'VolumeIcon.icns');
+  const styledDmg = join(workDir, 'styled.dmg');
   const adjacentOutput = `${outputPath}.styled-${process.pid}`;
   let mounted = false;
 
   mkdirSync(mountPath);
+  mkdirSync(sourceFolder);
 
   try {
     run('/usr/bin/hdiutil', [
-      'convert',
-      dmg,
-      '-format',
-      'UDRW',
-      '-o',
-      writableDmg,
-    ]);
-    run('/usr/bin/hdiutil', [
-      'attach',
-      '-readwrite',
-      '-noverify',
-      '-noautoopen',
-      '-mountpoint',
-      mountPath,
-      writableDmg,
+      'attach', '-readonly', '-nobrowse', '-noverify', '-noautoopen',
+      '-mountpoint', mountPath, dmg,
     ]);
     mounted = true;
 
-    if (app) {
-      const mountedApp = findMountedApp(mountPath);
-      const mountedAppName = basename(mountedApp);
-      rmSync(mountedApp, { recursive: true, force: true });
-      run('/usr/bin/ditto', [app, join(mountPath, mountedAppName)]);
-    }
+    const volumeName = volumeNameOf(mountPath);
+    const templateApp = findMountedApp(mountPath);
+    const appName = basename(templateApp);
+    run('/usr/bin/ditto', [app ?? templateApp, join(sourceFolder, appName)]);
+    const templateIcon = join(mountPath, '.VolumeIcon.icns');
+    if (existsSync(templateIcon)) copyFileSync(templateIcon, savedVolumeIcon);
 
-    if (!existsSync(installGuideSource)) {
-      throw new Error(
-        `Install guide not found: ${installGuideSource}. Run scripts/desktop/build-install-guide.sh`
-      );
-    }
-    const volumeIcon = join(mountPath, '.VolumeIcon.icns');
-    // Opening the volume in Finder to place the guide can drop the volume
-    // icon, so keep a copy and put it back afterwards.
-    const savedVolumeIcon = join(workDir, 'VolumeIcon.icns');
-    if (existsSync(volumeIcon)) copyFileSync(volumeIcon, savedVolumeIcon);
-    copyFileSync(installGuideSource, join(mountPath, installGuideName));
-    placeInstallGuide(mountPath);
-    if (!existsSync(volumeIcon) && existsSync(savedVolumeIcon)) {
-      copyFileSync(savedVolumeIcon, volumeIcon);
-    }
-
-    if (!existsSync(volumeIcon)) {
-      throw new Error(`Volume icon not found in DMG: ${volumeIcon}`);
-    }
-    run('/usr/bin/SetFile', ['-a', 'V', volumeIcon]);
-
-    const backgroundDirectory = join(mountPath, '.background');
-    if (existsSync(backgroundDirectory)) {
-      run('/usr/bin/SetFile', ['-a', 'V', backgroundDirectory]);
-    }
-
-    rmSync(join(mountPath, '.fseventsd'), { recursive: true, force: true });
-    run('/bin/sync', []);
     run('/usr/bin/hdiutil', ['detach', mountPath]);
     mounted = false;
 
-    run('/usr/bin/hdiutil', [
-      'convert',
-      writableDmg,
-      '-format',
-      'UDZO',
-      '-imagekey',
-      'zlib-level=9',
-      '-o',
-      compressedDmg,
-    ]);
+    // create-dmg mounts the new image at /Volumes/<name>; an image with the
+    // same name already mounted there would receive the layout instead.
+    if (existsSync(join('/Volumes', volumeName))) {
+      throw new Error(`Eject /Volumes/${volumeName} first, then run this again.`);
+    }
+
+    run(bundleDmgScript, createDmgArgs({
+      volumeName,
+      volumeIcon: existsSync(savedVolumeIcon) ? savedVolumeIcon : null,
+      appName,
+      output: styledDmg,
+      sourceFolder,
+    }));
+
+    hideVolumeFiles(styledDmg, workDir);
 
     mkdirSync(dirname(outputPath), { recursive: true });
-    copyFileSync(compressedDmg, adjacentOutput);
+    copyFileSync(styledDmg, adjacentOutput);
     renameSync(adjacentOutput, outputPath);
     console.log(`Styled DMG written to ${outputPath}`);
   } finally {
