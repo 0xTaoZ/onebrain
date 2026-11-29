@@ -457,6 +457,7 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
+    #[serde(default)]
     pub analytics_enabled: bool,
     pub workspace_dir: Option<String>,
     #[serde(default)]
