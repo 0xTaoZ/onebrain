@@ -326,7 +326,9 @@ impl StandardCodingAgentExecutor for ClaudeCode {
         _current_dir: &Path,
         _env: &ExecutionEnv,
     ) -> Result<Option<Vec<String>>, ExecutorError> {
-        Ok(None)
+        // Documented aliases plus the options Claude Code cached for this account.
+        let catalog = crate::model_catalog::local_catalog("CLAUDE_CODE");
+        Ok(catalog.map(|catalog| catalog.models.into_iter().map(|model| model.id).collect()))
     }
 
     async fn spawn(
@@ -3230,5 +3232,31 @@ mod tests {
         let control_request_json = r#"{"type":"control_request","request_id":"f559d907-b139-475b-addd-79c05591eb99","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"./gradlew :web:testApi","timeout":300000,"description":"Run API tests"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"./gradlew :web:testApi:"}],"behavior":"allow","destination":"localSettings"}],"tool_use_id":"toolu_014PR3WXsJfiftSCbjcjEbeM"}}"#;
         let parsed: ClaudeJson = serde_json::from_str(control_request_json).unwrap();
         assert!(matches!(parsed, ClaudeJson::ControlRequest { .. }));
+    }
+}
+
+#[cfg(test)]
+mod member_choice_reaches_cli {
+    use crate::{executors::CodingAgent, model_sync::with_member_execution_overrides};
+
+    /// What a member picks in the app must end up as Claude Code flags.
+    #[tokio::test]
+    async fn chosen_model_and_effort_become_cli_flags() {
+        let base: CodingAgent =
+            serde_json::from_value(serde_json::json!({ "CLAUDE_CODE": {} })).expect("agent");
+        let CodingAgent::ClaudeCode(claude) =
+            with_member_execution_overrides(&base, Some("sonnet"), Some("medium"), None)
+        else {
+            panic!("expected Claude Code");
+        };
+        let command = claude
+            .build_command_builder(None)
+            .await
+            .expect("builder")
+            .build_initial()
+            .expect("command")
+            .redacted_display();
+        assert!(command.contains("--model sonnet"), "{command}");
+        assert!(command.contains("--effort medium"), "{command}");
     }
 }

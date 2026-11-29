@@ -1,4 +1,5 @@
 import { resolveUserMessageMentions } from "@/lib/userMessageRouting";
+import { modelDiffers } from "@/lib/mappers";
 import { PaperChatHeader } from "@/components/PaperChatHeader";
 import { runtimeModelLabel } from "@/lib/runtimeModelLabel";
 import { AgentCharacterAvatar } from "@/components/AgentCharacterAvatar";
@@ -1587,9 +1588,20 @@ export const FreeChatWorkspace: React.FC<FreeChatWorkspaceProps> = ({
                     </span>
                     {/* Show a chosen model; a bare runtime id (CLAUDE_CODE) adds nothing next to the name. */}
                     {msg.model && !/^[A-Z][A-Z0-9_]*$/.test(msg.model) && (
-                      <span className="rounded-md bg-[var(--surface-3)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] shrink-0 select-text">
-                        {runtimeModelLabel(msg.model)}
-                      </span>
+                      modelDiffers(msg.requestedModel, msg.model) ? (
+                        <span
+                          className="rounded-md bg-[#fff1d6] px-1.5 py-0.5 text-[10px] text-[#8a5a00] shrink-0 select-text"
+                          title={locale === "zh"
+                            ? `你选的是 ${msg.requestedModel}，CLI 实际用了 ${msg.model}`
+                            : `You picked ${msg.requestedModel}; the CLI ran ${msg.model}`}
+                        >
+                          {runtimeModelLabel(msg.model)} ≠ {runtimeModelLabel(msg.requestedModel ?? "")}
+                        </span>
+                      ) : (
+                        <span className="rounded-md bg-[var(--surface-3)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] shrink-0 select-text">
+                          {runtimeModelLabel(msg.model)}
+                        </span>
+                      )
                     )}
                     <span className="text-[10px] font-mono text-[var(--ink-tertiary)] ml-auto">
                       {formatMessageTime(msg.time)}

@@ -202,17 +202,40 @@ const clientMessageIdFromMeta = (
 const nonEmptyString = (value: JsonValue | undefined): string | undefined =>
   typeof value === 'string' && value.trim() ? value : undefined;
 
-const messageModelFromMeta = (meta: JsonValue | undefined): string | undefined => {
+/** The model the run asked for (the member's setting). */
+const requestedModelFromMeta = (meta: JsonValue | undefined): string | undefined => {
   const obj = jsonObject(meta);
-  const tokenUsage = jsonObject(obj?.token_usage);
   return (
     nonEmptyString(obj?.model) ??
     nonEmptyString(obj?.model_name) ??
-    nonEmptyString(obj?.run_model) ??
+    nonEmptyString(obj?.run_model)
+  );
+};
+
+/** The model the CLI itself reported in its output, when it did. */
+const reportedModelFromMeta = (meta: JsonValue | undefined): string | undefined => {
+  const tokenUsage = jsonObject(jsonObject(meta)?.token_usage);
+  return (
     nonEmptyString(tokenUsage?.runtime_model_id) ??
     nonEmptyString(tokenUsage?.model_id) ??
     nonEmptyString(tokenUsage?.model)
   );
+};
+
+const modelKey = (model: string): string =>
+  model.trim().toLowerCase().replace(/\[[^\]]*\]$/, '').replace(/^.*\//, '');
+
+/**
+ * True when the CLI ran a different model than the member asked for, for
+ * example after falling back on a rate limit. An alias such as `sonnet`
+ * matches the full id it resolves to, and an auto setting matches anything.
+ */
+export const modelDiffers = (requested?: string, reported?: string): boolean => {
+  if (!requested || !reported) return false;
+  const want = modelKey(requested);
+  const got = modelKey(reported);
+  if (!want || !got || want.startsWith('auto') || want === 'default') return false;
+  return !(got.includes(want) || want.includes(got));
 };
 
 const i18nFromMeta = (
@@ -304,6 +327,7 @@ export const mapMessage = (
   let sender: string;
   let avatar: string;
   let model: string | undefined;
+  let requestedModel: string | undefined;
 
   if (isUser) {
     sender = 'You';
@@ -319,7 +343,8 @@ export const mapMessage = (
     sender = agentName.startsWith('@') ? agentName : `@${agentName}`;
     avatar = monogramFromName(agentName);
     const m = backend.sender_id && opts.agentModelsById?.[backend.sender_id];
-    model = messageModelFromMeta(backend.meta) ?? m ?? undefined;
+    requestedModel = requestedModelFromMeta(backend.meta);
+    model = reportedModelFromMeta(backend.meta) ?? requestedModel ?? m ?? undefined;
   }
 
   const workflowCardType = workflowCardTypeFromMeta(backend.meta);
@@ -357,6 +382,7 @@ export const mapMessage = (
     text: visibleContent,
     isUser: isUser || undefined,
     model,
+    requestedModel,
     clientMessageId: clientMessageIdFromMeta(backend.meta),
     mentions: backend.mentions,
     referenceMessageId: referenceMessageIdFromMeta(backend.meta),
