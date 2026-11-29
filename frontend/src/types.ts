@@ -392,36 +392,6 @@ export interface GitHubAccount {
   connected_at: string;
 }
 
-export interface GitHubDeviceFlowStartResponse {
-  device_code: string;
-  user_code: string;
-  verification_uri: string;
-  verification_uri_complete: string | null;
-  expires_in: number;
-  interval: number;
-}
-
-export interface GitHubDeviceFlowPollResponse {
-  status: 'pending' | 'slow_down' | 'authorized' | 'expired' | 'denied' | 'error';
-  account: GitHubAccount | null;
-  error: GitHubErrorData | string | null;
-}
-
-export interface GitHubOAuthStartResponse {
-  flow_id: string;
-  authorization_url: string;
-  expires_at: string;
-  poll_after_ms: number;
-}
-
-export interface GitHubOAuthStatusResponse {
-  status: 'pending' | 'authorized' | 'expired' | 'denied' | 'error';
-  account: GitHubAccount | null;
-  error: string | null;
-  retry_after_ms: number | null;
-  fallback_to_device: boolean;
-}
-
 export interface GitHubRepositorySummary {
   id: number | string;
   node_id: string;
@@ -1688,20 +1658,6 @@ export interface CustomProviderProbeRequest {
 export interface CustomProviderProbeResponse {
   ok: boolean;
   models: string[];
-  message: string | null;
-}
-
-export interface SyncToCliRequest {
-  force?: boolean;
-}
-
-export interface SyncToCliResponse {
-  status: string;
-  message: string | null;
-}
-
-export interface RestartCliResponse {
-  status: string;
   message: string | null;
 }
 

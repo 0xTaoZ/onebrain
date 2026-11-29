@@ -33,7 +33,6 @@ env:
   CARGO_TERM_COLOR: always
   ENABLE_MACOS_DMG: "true"
   ENABLE_LINUX_APPIMAGE_UPDATER: ${{ vars.ENABLE_LINUX_APPIMAGE_UPDATER == 'true' }}
-  OPENTEAMS_GITHUB_CLIENT_ID: ${{ vars.OPENTEAMS_GITHUB_CLIENT_ID }}
 
 jobs:
   tauri-build:
@@ -46,15 +45,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Validate GitHub OAuth Client ID
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${OPENTEAMS_GITHUB_CLIENT_ID:-}" ]; then
-            echo "::error::Missing GitHub Actions Repository Variable: OPENTEAMS_GITHUB_CLIENT_ID"
-            exit 1
-          fi
 
       - name: Resolve artifact metadata
         id: artifact_meta
