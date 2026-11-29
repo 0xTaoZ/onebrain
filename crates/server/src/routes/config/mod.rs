@@ -52,7 +52,6 @@ use tokio::fs;
 use ts_rs::TS;
 use url::{Host, Url};
 use utils::{
-    api::oauth::LoginStatus,
     assets::config_path,
     log_msg::LogMsg,
     path::{expand_tilde, home_directory},

@@ -2,14 +2,6 @@
   "name": "openteams",
   "version": "1.0.28",
   "private": true,
-  "bin": {
-    "openteams": "npx/openteams-npx/bin/cli.js"
-  },
-  "files": [
-    "npx/openteams-npx/bin/**",
-    "npx/openteams-npx/package.json",
-    "npx/openteams-npx/dist/**"
-  ],
   "scripts": {
     "dev": "node scripts/dev.js",
     "lint": "pnpm run frontend:lint && pnpm run backend:lint",
@@ -35,9 +27,6 @@
     "generate-types:check": "cargo run --bin generate_types -- --check",
     "prepare-db": "node scripts/prepare-db.js",
     "prepare-db:check": "node scripts/prepare-db.js --check",
-    "build:npx": "bash ./local-build.sh",
-    "build:npx:alias": "cd npx/openteams-web-npx && pnpm pack",
-    "prepack": "pnpm run build:npx",
     "desktop:sync-icons": "node scripts/desktop/sync-icons.js",
     "desktop:dev": "pnpm run desktop:sync-icons && pnpm -C frontend build && node scripts/desktop/prepare-sidecar.js --debug --skip-cli && pnpm tauri dev --config src-tauri/tauri.dev.conf.json",
     "desktop:build": "pnpm tauri build && node scripts/desktop/style-dmg.mjs --all",

@@ -33,10 +33,6 @@ use sqlx::Error as SqlxError;
 use thiserror::Error;
 use tokio::sync::RwLock;
 
-#[derive(Debug, Clone, Copy, Error)]
-#[error("Remote client not configured")]
-pub struct RemoteClientNotConfigured;
-
 #[derive(Debug, Error)]
 pub enum DeploymentError {
     #[error(transparent)]

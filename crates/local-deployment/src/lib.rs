@@ -8,13 +8,12 @@ use std::{
 
 use async_trait::async_trait;
 use db::DBService;
-use deployment::{Deployment, DeploymentError, RemoteClientNotConfigured};
+use deployment::{Deployment, DeploymentError};
 use executors::profile::ExecutorConfigs;
 use git::GitService;
 use services::services::{
     analytics::{AnalyticsConfig, AnalyticsContext, AnalyticsService, generate_user_id},
     approvals::Approvals,
-    auth::AuthContext,
     chat_runner::ChatRunner,
     cli_manager::CliManager,
     config::{Config, load_config_from_file, save_config_to_file},
@@ -23,19 +22,13 @@ use services::services::{
     filesystem::FilesystemService,
     image::ImageService,
     member_scoped_mcp_migration::run_member_scoped_mcp_migration,
-    oauth_credentials::OAuthCredentials,
     project::ProjectService,
     queued_message::QueuedMessageService,
-    remote_client::{RemoteClient, RemoteClientError},
     repo::RepoService,
     worktree_manager::WorktreeManager,
 };
 use tokio::sync::RwLock;
-use utils::{
-    api::oauth::LoginStatus,
-    assets::{config_path, credentials_path},
-    msg_store::MsgStore,
-};
+use utils::{assets::config_path, msg_store::MsgStore};
 
 use crate::{container::LocalContainerService, pty::PtyService};
 pub mod container;
@@ -58,8 +51,6 @@ pub struct LocalDeployment {
     approvals: Approvals,
     chat_runner: ChatRunner,
     queued_message_service: QueuedMessageService,
-    remote_client: Result<RemoteClient, RemoteClientNotConfigured>,
-    auth_context: AuthContext,
     pty: PtyService,
     cli_manager: Arc<OnceLock<CliManager>>,
 }
@@ -214,35 +205,6 @@ impl Deployment for LocalDeployment {
             tracing::warn!(?err, "Workflow retention janitor failed during startup");
         }
 
-        let oauth_credentials = Arc::new(OAuthCredentials::new(credentials_path()));
-        if let Err(e) = oauth_credentials.load().await {
-            tracing::warn!(?e, "failed to load OAuth credentials");
-        }
-
-        let profile_cache = Arc::new(RwLock::new(None));
-        let auth_context = AuthContext::new(oauth_credentials.clone(), profile_cache.clone());
-
-        let api_base = std::env::var("VK_SHARED_API_BASE")
-            .ok()
-            .or_else(|| option_env!("VK_SHARED_API_BASE").map(|s| s.to_string()));
-
-        let remote_client = match api_base {
-            Some(url) => match RemoteClient::new(&url, auth_context.clone()) {
-                Ok(client) => {
-                    tracing::info!("Remote client initialized with URL: {}", url);
-                    Ok(client)
-                }
-                Err(e) => {
-                    tracing::info!(?e, "failed to create remote client");
-                    Err(RemoteClientNotConfigured)
-                }
-            },
-            None => {
-                tracing::info!("VK_SHARED_API_BASE not set; remote features disabled");
-                Err(RemoteClientNotConfigured)
-            }
-        };
-
         // We need to make analytics accessible to the ContainerService
         // TODO: Handle this more gracefully
         let analytics_ctx = analytics.as_ref().map(|s| AnalyticsContext {
@@ -280,8 +242,6 @@ impl Deployment for LocalDeployment {
             approvals,
             chat_runner,
             queued_message_service,
-            remote_client,
-            auth_context,
             pty,
             cli_manager: Arc::new(OnceLock::new()),
         };
@@ -365,9 +325,6 @@ impl LocalDeployment {
         let queued_message_service = QueuedMessageService::new();
         let chat_runner =
             ChatRunner::with_analytics(db.clone(), analytics.clone(), analytics_enabled.clone());
-        let oauth_credentials = Arc::new(OAuthCredentials::new(credentials_path()));
-        let profile_cache = Arc::new(RwLock::new(None));
-        let auth_context = AuthContext::new(oauth_credentials, profile_cache);
         let container = LocalContainerService::new(
             db.clone(),
             msg_stores,
@@ -398,8 +355,6 @@ impl LocalDeployment {
             approvals,
             chat_runner,
             queued_message_service,
-            remote_client: Err(RemoteClientNotConfigured),
-            auth_context,
             pty,
             cli_manager: Arc::new(OnceLock::new()),
         })
@@ -411,40 +366,6 @@ impl LocalDeployment {
 
     pub fn set_analytics_enabled(&self, enabled: bool) {
         self.analytics_enabled.store(enabled, Ordering::Relaxed);
-    }
-
-    pub fn remote_client(&self) -> Result<RemoteClient, RemoteClientNotConfigured> {
-        self.remote_client.clone()
-    }
-
-    pub async fn get_login_status(&self) -> LoginStatus {
-        if self.auth_context.get_credentials().await.is_none() {
-            self.auth_context.clear_profile().await;
-            return LoginStatus::LoggedOut;
-        };
-
-        if let Some(cached_profile) = self.auth_context.cached_profile().await {
-            return LoginStatus::LoggedIn {
-                profile: cached_profile,
-            };
-        }
-
-        let Ok(client) = self.remote_client() else {
-            return LoginStatus::LoggedOut;
-        };
-
-        match client.profile().await {
-            Ok(profile) => {
-                self.auth_context.set_profile(profile.clone()).await;
-                LoginStatus::LoggedIn { profile }
-            }
-            Err(RemoteClientError::Auth) => {
-                let _ = self.auth_context.clear_credentials().await;
-                self.auth_context.clear_profile().await;
-                LoginStatus::LoggedOut
-            }
-            Err(_) => LoginStatus::LoggedOut,
-        }
     }
 
     pub fn pty(&self) -> &PtyService {

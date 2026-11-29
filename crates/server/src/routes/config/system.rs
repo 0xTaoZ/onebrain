@@ -29,7 +29,6 @@ pub struct UserSystemInfo {
     pub config: Config,
     pub analytics_user_id: String,
     pub deploy_mode: String,
-    pub login_status: LoginStatus,
     pub home_directory: String,
     #[serde(flatten)]
     pub profiles: ExecutorConfigs,
@@ -44,18 +43,10 @@ async fn get_user_system_info(
     State(deployment): State<DeploymentImpl>,
 ) -> ResponseJson<ApiResponse<UserSystemInfo>> {
     let config = deployment.config().read().await;
-    let login_status = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        deployment.get_login_status(),
-    )
-    .await
-    .unwrap_or(LoginStatus::LoggedOut);
-
     let user_system_info = UserSystemInfo {
         config: config.clone(),
         analytics_user_id: deployment.user_id().to_string(),
         deploy_mode: super::version::detect_deploy_mode().to_string(),
-        login_status,
         home_directory: home_directory().to_string_lossy().to_string(),
         profiles: ExecutorConfigs::get_cached(),
         environment: Environment::new(),
