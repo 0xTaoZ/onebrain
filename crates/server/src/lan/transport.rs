@@ -58,13 +58,17 @@ pub(super) fn spawn(
     let stop = auth.stop.clone();
     tokio::spawn(async move {
         let acceptor = TlsAcceptor::from(config);
+        let bound = listener.local_addr().map(|address| address.ip()).ok();
         // Bound handshakes/connections; no unbounded task creation on a shared LAN.
         let slots = Arc::new(tokio::sync::Semaphore::new(32));
         loop {
             let accepted = tokio::select! { biased; _ = stop.cancelled() => break, accepted = listener.accept() => accepted };
-            let Ok((stream, _peer)) = accepted else {
+            let Ok((stream, peer)) = accepted else {
                 break;
             };
+            if !bound.is_some_and(|bound| super::peer_allowed(bound, peer.ip())) {
+                continue;
+            }
             let Ok(permit) = slots.clone().try_acquire_owned() else {
                 continue;
             };

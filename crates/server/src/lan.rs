@@ -112,9 +112,13 @@ impl LanController {
     }
 
     async fn enable(&self, address: Ipv4Addr, allow_loopback: bool) -> Result<LanPairing, String> {
-        if !(address.is_private() || allow_loopback && address.is_loopback()) {
+        if !(address.is_private()
+            || is_tailscale(address)
+            || allow_loopback && address.is_loopback())
+        {
             return Err(
-                "Choose this Mac's private IPv4 address (10.x, 172.16–31.x, or 192.168.x).".into(),
+                "Choose this Mac's Tailscale address (100.x) or private IPv4 address (10.x, 172.16–31.x, or 192.168.x)."
+                    .into(),
             );
         }
         let mut running = self.running.lock().await;
@@ -209,14 +213,46 @@ fn disabled_status() -> LanStatus {
     }
 }
 
+/// Tailscale gives each device an address in 100.64.0.0/10.
+pub(crate) fn is_tailscale(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    a == 100 && (64..128).contains(&b)
+}
+
+/// Which peers may connect to a listener bound to `bound`. On a Tailscale
+/// address only other tailnet devices are accepted: macOS delivers packets
+/// for any local address on every interface, so a device on the same Wi-Fi
+/// could otherwise reach the listener by routing to the 100.x address.
+pub(crate) fn peer_allowed(bound: std::net::IpAddr, peer: std::net::IpAddr) -> bool {
+    match (bound, peer) {
+        (std::net::IpAddr::V4(bound), std::net::IpAddr::V4(peer)) if is_tailscale(bound) => {
+            is_tailscale(peer)
+        }
+        (std::net::IpAddr::V4(bound), _) if is_tailscale(bound) => false,
+        _ => true,
+    }
+}
+
+/// Prefer the Tailscale address: the traffic is encrypted end to end and only
+/// the owner's own devices can reach it. Fall back to the LAN address.
 fn suggested_address() -> Option<String> {
-    // UDP connect chooses a local route; no datagram is sent.
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
-    let std::net::IpAddr::V4(ip) = socket.local_addr().ok()?.ip() else {
-        return None;
+    // Connecting a UDP socket only picks a route; no datagram is sent.
+    // 100.100.100.100 is Tailscale's own resolver, reachable only over the tailnet.
+    let local_route = |target: Ipv4Addr| -> Option<Ipv4Addr> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        socket.connect((target, 53)).ok()?;
+        match socket.local_addr().ok()?.ip() {
+            std::net::IpAddr::V4(ip) => Some(ip),
+            std::net::IpAddr::V6(_) => None,
+        }
     };
-    ip.is_private().then(|| ip.to_string())
+    if let Some(ip) = local_route(Ipv4Addr::new(100, 100, 100, 100)).filter(|ip| is_tailscale(*ip))
+    {
+        return Some(ip.to_string());
+    }
+    local_route(Ipv4Addr::new(192, 0, 2, 1))
+        .filter(|ip| ip.is_private())
+        .map(|ip| ip.to_string())
 }
 
 fn random_secret() -> String {
@@ -291,7 +327,7 @@ async fn enable(
     let ip = request.bind_address.parse::<Ipv4Addr>().map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
-            "A private IPv4 address is required.".into(),
+            "A Tailscale or private IPv4 address is required.".into(),
         )
     })?;
     controller
