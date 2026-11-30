@@ -266,6 +266,8 @@ async fn default_is_disabled_and_production_rejects_loopback_wildcard_public() {
         "8.8.8.8",
         "169.254.1.1",
         "224.0.0.1",
+        "100.63.255.255",
+        "100.128.0.1",
     ] {
         assert!(
             controller
@@ -555,4 +557,28 @@ async fn real_local_control_http_receives_connect_info() {
     assert!(status["url"].is_null());
     stop.cancel();
     server.await.unwrap();
+}
+
+#[test]
+fn tailscale_range_is_100_64_slash_10() {
+    use super::is_tailscale;
+    for inside in ["100.64.0.1", "100.92.72.38", "100.127.255.254"] {
+        assert!(is_tailscale(inside.parse().unwrap()), "{inside}");
+    }
+    for outside in ["100.63.255.255", "100.128.0.1", "10.0.0.1", "192.168.1.10"] {
+        assert!(!is_tailscale(outside.parse().unwrap()), "{outside}");
+    }
+}
+
+#[test]
+fn tailscale_listener_accepts_only_tailnet_peers() {
+    use super::peer_allowed;
+    let tailnet: std::net::IpAddr = "100.92.72.38".parse().unwrap();
+    assert!(peer_allowed(tailnet, "100.83.115.16".parse().unwrap()));
+    assert!(!peer_allowed(tailnet, "192.168.1.20".parse().unwrap()));
+    assert!(!peer_allowed(tailnet, "127.0.0.1".parse().unwrap()));
+    assert!(!peer_allowed(tailnet, "fd7a:115c:a1e0::1".parse().unwrap()));
+    // A LAN listener keeps its existing behaviour.
+    let lan: std::net::IpAddr = "192.168.1.10".parse().unwrap();
+    assert!(peer_allowed(lan, "192.168.1.20".parse().unwrap()));
 }
