@@ -2,10 +2,11 @@ use std::path::PathBuf;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query},
+    extract::{Path, Query, State},
     response::Json as ResponseJson,
     routing::{get, patch, post},
 };
+use deployment::Deployment;
 use executors::executors::BaseCodingAgent;
 use serde::Deserialize;
 use services::services::agent_runtime::{
@@ -22,6 +23,10 @@ pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/agents/runtime", get(get_runtime))
         .route("/agents/quota", get(get_quota))
+        .route(
+            "/agents/quota/{scope_key}/reset-cooldown",
+            post(reset_quota_cooldown),
+        )
         .route("/agents/runtime/refresh", post(refresh_runtime_heavy))
         .route("/agents/runtime/refresh/heavy", post(refresh_runtime_heavy))
         .route("/agents/runtime/refresh/light", post(refresh_runtime_light))
@@ -53,13 +58,24 @@ struct RuntimeRefreshQuery {
     workspace_path: Option<PathBuf>,
 }
 
-/// Subscription quota the agent CLIs recorded locally (for now: Codex).
-async fn get_quota()
--> Result<ResponseJson<ApiResponse<Vec<services::services::quota::RuntimeQuota>>>, ApiError> {
-    let quotas = tokio::task::spawn_blocking(services::services::quota::all_quotas)
-        .await
-        .map_err(|err| ApiError::BadRequest(err.to_string()))?;
+/// Three-tier subscription quota & learned rate-limit state across CLIs.
+async fn get_quota(
+    State(deployment): State<DeploymentImpl>,
+) -> Result<ResponseJson<ApiResponse<Vec<services::services::quota::RuntimeQuota>>>, ApiError> {
+    let quotas = services::services::quota::all_quotas_with_db(&deployment.db().pool).await;
     Ok(ResponseJson(ApiResponse::success(quotas)))
+}
+
+async fn reset_quota_cooldown(
+    State(deployment): State<DeploymentImpl>,
+    Path(scope_key): Path<String>,
+) -> Result<ResponseJson<ApiResponse<bool>>, ApiError> {
+    let cleared = db::models::runtime_quota_state::RuntimeQuotaState::clear_cooldown(
+        &deployment.db().pool,
+        &scope_key,
+    )
+    .await?;
+    Ok(ResponseJson(ApiResponse::success(cleared)))
 }
 
 async fn get_runtime() -> Result<ResponseJson<ApiResponse<AgentRuntimeListResponse>>, ApiError> {

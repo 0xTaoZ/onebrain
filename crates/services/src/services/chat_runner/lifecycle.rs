@@ -2417,6 +2417,10 @@ impl ChatRunner {
         let chain_depth = self.extract_chain_depth(&source_message.meta);
         let protocol_retry_attempt = Self::extract_protocol_retry_attempt(&source_message.meta);
         let protocol_retry_meta = source_message.meta.get("protocol_retry").cloned();
+        let failover_override_from_msg: Option<failover::FailoverOverride> = source_message
+            .meta
+            .get("quota_failover")
+            .and_then(|value| serde_json::from_value(value.clone()).ok());
 
         let result = async {
             session_agent = self
@@ -2426,9 +2430,115 @@ impl ChatRunner {
                     agent.id,
                 )
                 .await?;
-            let run_model = resolve_effective_member_execution_config(&agent, &session_agent)
-                .map_err(|err| ChatRunnerError::Io(std::io::Error::other(err.to_string())))?
-                .model_name;
+            let base_execution = resolve_effective_member_execution_config(&agent, &session_agent)
+                .map_err(|err| ChatRunnerError::Io(std::io::Error::other(err.to_string())))?;
+            let member_failover = session_agent
+                .execution_config
+                .0
+                .failover
+                .clone()
+                .map(|cfg| cfg.normalized());
+            let mut active_failover_override = failover_override_from_msg;
+            if active_failover_override.is_none()
+                && let Some(ref cfg) = member_failover
+                && cfg.mode == db::models::member_execution_config::FailoverMode::Preemptive
+                && !cfg.chain.is_empty()
+            {
+                let quotas = crate::services::quota::all_quotas_with_db(&self.db.pool).await;
+                let now_unix = Utc::now().timestamp();
+                let base_runner_key =
+                    crate::services::model_choice::runner_key(base_execution.runner_type);
+                if let Some(reason) = failover::is_target_blocked(
+                    &base_runner_key,
+                    base_execution.model_name.as_deref(),
+                    &quotas,
+                    Some(cfg.preempt_threshold_percent),
+                    now_unix,
+                ) {
+                    let tried_keys = vec![failover::target_key(
+                        base_execution.runner_type,
+                        base_execution.model_name.as_deref(),
+                    )];
+                    if let Some(next_target) = failover::pick_next_failover_target(
+                        base_execution.runner_type,
+                        base_execution.model_name.as_deref(),
+                        cfg,
+                        &quotas,
+                        &tried_keys,
+                        true,
+                        now_unix,
+                    ) {
+                        let from_label = failover::format_target_label(
+                            base_execution.runner_type,
+                            base_execution.model_name.as_deref(),
+                            base_execution.thinking_effort.as_deref(),
+                        );
+                        let to_label = failover::format_target_label(
+                            next_target.runner_type,
+                            next_target.model_name.as_deref(),
+                            next_target.thinking_effort.as_deref(),
+                        );
+                        let notice_text = format!(
+                            "{from_label} {reason} -> switched to {to_label} (Team Brain synced)"
+                        );
+                        let notice_meta = serde_json::json!({
+                            "quota_failover_notice": {
+                                "from": from_label,
+                                "to": to_label,
+                                "reason": reason,
+                                "attempt": 1,
+                                "preemptive": true,
+                            }
+                        });
+                        if let Ok(notice_msg) = crate::services::chat::create_message(
+                            &self.db.pool,
+                            session_id,
+                            ChatSenderType::System,
+                            None,
+                            notice_text,
+                            Some(notice_meta),
+                        )
+                        .await
+                        {
+                            self.emit_message_new(session_id, notice_msg);
+                        }
+                        active_failover_override = Some(failover::FailoverOverride {
+                            runner_type: next_target.runner_type,
+                            model_name: next_target.model_name,
+                            thinking_effort: next_target.thinking_effort,
+                            attempt: 1,
+                            tried_keys,
+                            reason,
+                            original_message_id: source_message.id,
+                        });
+                    }
+                }
+            }
+            let apply_failover_override = |member: &ChatSessionAgent,
+                                           ov: Option<&failover::FailoverOverride>|
+             -> ChatSessionAgent {
+                let mut cloned = member.clone();
+                if let Some(ov) = ov {
+                    cloned.execution_config.0.runner_type = Some(ov.runner_type);
+                    cloned.execution_config.0.model_name = ov.model_name.clone();
+                    cloned.execution_config.0.thinking_effort = ov.thinking_effort.clone();
+                    cloned.agent_session_id = None;
+                    cloned.agent_message_id = None;
+                }
+                cloned
+            };
+            let session_agent_for_prompt =
+                apply_failover_override(&session_agent, active_failover_override.as_ref());
+            let effective_for_run =
+                resolve_effective_member_execution_config(&agent, &session_agent_for_prompt)
+                    .map_err(|err| ChatRunnerError::Io(std::io::Error::other(err.to_string())))?;
+            let run_model = effective_for_run.model_name.clone();
+            let run_failover_ctx = failover::RunFailoverContext {
+                effective_runner: effective_for_run.runner_type,
+                effective_model: effective_for_run.model_name.clone(),
+                failover_config: member_failover,
+                failover_override: active_failover_override.clone(),
+            };
             let workspace_path = self
                 .resolve_workspace_path_for_agent(
                     session_id,
@@ -2613,7 +2723,7 @@ impl ChatRunner {
 
             let continuation = self
                 .build_continuation_context(
-                    &session_agent,
+                    &session_agent_for_prompt,
                     &agent,
                     team_protocol.as_deref(),
                     source_message,
@@ -2845,11 +2955,13 @@ impl ChatRunner {
             );
             #[cfg(test)]
             self.inject_mcp_preparation_diagnostic_for_test(&mut env);
+            let session_agent_for_exec =
+                apply_failover_override(&session_agent, active_failover_override.as_ref());
             let (effective_execution, mut executor, prepared_mcp) =
                 build_effective_member_executor_for_run(
                     &self.db.pool,
                     &agent,
-                    &session_agent,
+                    &session_agent_for_exec,
                     Path::new(&workspace_path),
                     run_id,
                     &mut env,
@@ -2889,8 +3001,8 @@ impl ChatRunner {
                 Some(effective_execution.profile_label()),
             );
 
-            let spawn_kind = if session_agent.state != ChatSessionAgentState::Dead
-                && session_agent.agent_session_id.is_some()
+            let spawn_kind = if session_agent_for_exec.state != ChatSessionAgentState::Dead
+                && session_agent_for_exec.agent_session_id.is_some()
             {
                 "follow_up"
             } else {
@@ -2912,14 +3024,16 @@ impl ChatRunner {
                         )));
                     }
                 }
-                if session_agent.state != ChatSessionAgentState::Dead {
-                    if let Some(agent_session_id) = session_agent.agent_session_id.as_deref() {
+                if session_agent_for_exec.state != ChatSessionAgentState::Dead {
+                    if let Some(agent_session_id) =
+                        session_agent_for_exec.agent_session_id.as_deref()
+                    {
                         executor
                             .spawn_follow_up_structured(
                                 PathBuf::from(&workspace_path).as_path(),
                                 &executor_prompt,
                                 agent_session_id,
-                                session_agent.agent_message_id.as_deref(),
+                                session_agent_for_exec.agent_message_id.as_deref(),
                                 &env,
                             )
                             .await
@@ -3030,6 +3144,7 @@ impl ChatRunner {
                 startup_timing.clone(),
                 effective_execution.runner_type == BaseCodingAgent::Codex,
                 acp_full_access,
+                run_failover_ctx,
             );
 
             self.spawn_exit_watcher(

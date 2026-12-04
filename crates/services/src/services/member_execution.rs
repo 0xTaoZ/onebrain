@@ -502,6 +502,7 @@ mod tests {
                 model_variant: None,
                 acp: None,
                 mcp: None,
+                failover: None,
             }),
         )
         .expect("resolve config");

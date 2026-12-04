@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { agentRuntimeApi, chatAgentsApi, chatSessionsApi, projectApi, sessionAgentsApi } from '@/lib/api';
-import type { BackendChatAgent, BackendChatSessionAgent } from '@/types';
-import type { ModelCatalog, ModelPreset, ProjectMemberWithRuntime } from '../../../shared/types';
+import type { AgentRuntimeStatus, BackendChatAgent, BackendChatSessionAgent } from '@/types';
+import type {
+  BaseCodingAgent,
+  FailoverMode,
+  FailoverTarget,
+  MemberFailoverConfig,
+  ModelCatalog,
+  ModelPreset,
+  ProjectMemberWithRuntime,
+} from '../../../shared/types';
 
 type Profile = {
   agent: BackendChatAgent;
@@ -20,24 +28,59 @@ const EFFORT_LABELS: Record<string, { zh: string; en: string }> = {
   ultra: { zh: '极限', en: 'Ultra' },
 };
 
+const MAX_FAILOVER_CHAIN = 5;
+
+function normalizeFailoverConfig(
+  config: MemberFailoverConfig | null | undefined,
+): MemberFailoverConfig | null {
+  if (!config) return null;
+  return {
+    mode: config.mode,
+    preempt_threshold_percent: Math.min(99, Math.max(50, Math.round(config.preempt_threshold_percent || 90))),
+    chain: config.chain.slice(0, MAX_FAILOVER_CHAIN).map(item => ({
+      runner_type: item.runner_type,
+      model_name: item.model_name?.trim() || null,
+      thinking_effort: item.thinking_effort?.trim() || null,
+    })),
+  };
+}
+
 export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onClose: () => void }) {
   const { activeSessionId, locale, refreshMembers } = useWorkspace();
   const zh = locale === 'zh';
   const [profile, setProfile] = useState<Profile>();
-  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [primaryRunner, setPrimaryRunner] = useState<string>('');
+  const [runtimes, setRuntimes] = useState<AgentRuntimeStatus[]>([]);
+  const [catalogsByRunner, setCatalogsByRunner] = useState<Record<string, ModelCatalog>>({});
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [role, setRole] = useState('');
+  const [failoverMode, setFailoverMode] = useState<FailoverMode>('on_limit');
+  const [preemptThreshold, setPreemptThreshold] = useState<number>(90);
+  const [failoverChain, setFailoverChain] = useState<FailoverTarget[]>([]);
+  const [hadInitialFailover, setHadInitialFailover] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const loadCatalogForRunner = useCallback((runner: string) => {
+    if (!runner) return;
+    setCatalogsByRunner(prev => {
+      if (prev[runner]) return prev;
+      void agentRuntimeApi.modelCatalog(runner).then(result => {
+        setCatalogsByRunner(curr => ({ ...curr, [runner]: result }));
+      }).catch(() => undefined);
+      return prev;
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const [session, members] = await Promise.all([
+        const [session, members, runtimeList] = await Promise.all([
           chatSessionsApi.get(activeSessionId),
           sessionAgentsApi.list(activeSessionId),
+          agentRuntimeApi.list().catch(() => null),
         ]);
         const member = members.find(item => item.id === memberId);
         if (!member) throw new Error(zh ? '找不到群成员' : 'Group member not found');
@@ -49,21 +92,31 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
           ?? projectMembers.find(item => item.agent_id === agent.id);
         if (!active) return;
         setProfile({ agent, member, projectMember });
+        if (runtimeList) setRuntimes(runtimeList.runners);
         setRole(agent.system_prompt);
         const config = projectMember?.execution_config ?? member.execution_config;
         setModel(config?.model_name ?? (projectMember ? '' : agent.model_name ?? ''));
         setEffort(config?.thinking_effort ?? '');
+        const existingFailover = normalizeFailoverConfig(config?.failover);
+        setHadInitialFailover(Boolean(existingFailover));
+        setFailoverMode(existingFailover?.mode ?? 'on_limit');
+        setPreemptThreshold(existingFailover?.preempt_threshold_percent ?? 90);
+        setFailoverChain(existingFailover?.chain ?? []);
+
         const runner = projectMember?.execution_config.runner_type ?? member.execution_config?.runner_type ?? agent.runner_type;
-        void agentRuntimeApi.modelCatalog(runner).then(result => {
-          if (active) setCatalog(result);
-        }).catch(() => undefined);
+        setPrimaryRunner(runner);
+        loadCatalogForRunner(runner);
+        for (const step of existingFailover?.chain ?? []) {
+          loadCatalogForRunner(step.runner_type);
+        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : String(err));
       }
     })();
     return () => { active = false; };
-  }, [activeSessionId, memberId, zh]);
+  }, [activeSessionId, loadCatalogForRunner, memberId, zh]);
 
+  const catalog = catalogsByRunner[primaryRunner] ?? null;
   const models = catalog?.models ?? [];
   const selected = models.find(item => item.id === model);
   // With "CLI default" selected, offer every level any listed model accepts.
@@ -77,6 +130,16 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
     return selected?.default_effort === value ? `${text} · ${zh ? 'CLI 默认' : 'CLI default'}` : text;
   };
 
+  const runnerOptions = useMemo(() => {
+    const ordered = new Set<string>();
+    for (const r of runtimes) {
+      if (r.installed || r.executable) ordered.add(r.runner_type);
+    }
+    if (primaryRunner) ordered.add(primaryRunner);
+    for (const step of failoverChain) ordered.add(step.runner_type);
+    return [...ordered] as BaseCodingAgent[];
+  }, [failoverChain, primaryRunner, runtimes]);
+
   const applyPreset = (preset: ModelPreset | null | undefined) => {
     if (!preset) return;
     setModel(preset.model);
@@ -89,6 +152,45 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
     if (effort && nextEfforts && !nextEfforts.includes(effort)) setEffort('');
   };
 
+  const addFallbackStep = () => {
+    if (failoverChain.length >= MAX_FAILOVER_CHAIN) return;
+    const candidateRunner = (runnerOptions.find(r => r !== primaryRunner)
+      ?? (primaryRunner as BaseCodingAgent)) || 'CODEX';
+    loadCatalogForRunner(candidateRunner);
+    setFailoverChain(prev => [
+      ...prev,
+      { runner_type: candidateRunner, model_name: null, thinking_effort: null },
+    ]);
+  };
+
+  const updateFallbackStep = (index: number, patch: Partial<FailoverTarget>) => {
+    setFailoverChain(prev => prev.map((step, i) => {
+      if (i !== index) return step;
+      const next = { ...step, ...patch };
+      if (patch.runner_type && patch.runner_type !== step.runner_type) {
+        loadCatalogForRunner(patch.runner_type);
+        next.model_name = null;
+        next.thinking_effort = null;
+      }
+      return next;
+    }));
+  };
+
+  const moveFallbackStep = (index: number, delta: -1 | 1) => {
+    const nextIndex = index + delta;
+    setFailoverChain(prev => {
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, item);
+      return copy;
+    });
+  };
+
+  const removeFallbackStep = (index: number) => {
+    setFailoverChain(prev => prev.filter((_, i) => i !== index));
+  };
+
   const save = async () => {
     if (!profile || saving) return;
     const { agent, member, projectMember } = profile;
@@ -97,26 +199,56 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
     try {
       const chosenModel = model.trim();
       const chosenEffort = effort.trim();
+      const clampedThreshold = Math.min(99, Math.max(50, Math.round(preemptThreshold || 90)));
+      const normalizedChain: FailoverTarget[] = failoverChain.slice(0, MAX_FAILOVER_CHAIN).map(step => ({
+        runner_type: step.runner_type,
+        model_name: step.model_name?.trim() || null,
+        thinking_effort: step.thinking_effort?.trim() || null,
+      }));
+      const nextFailover: MemberFailoverConfig | null =
+        !hadInitialFailover && normalizedChain.length === 0 && failoverMode === 'on_limit' && clampedThreshold === 90
+          ? null
+          : {
+              mode: failoverMode,
+              preempt_threshold_percent: clampedThreshold,
+              chain: normalizedChain,
+            };
+
       if (projectMember) {
         const current = projectMember.execution_config;
-        if (chosenModel !== (current.model_name ?? '') || chosenEffort !== (current.thinking_effort ?? '')) {
+        const currentFailover = normalizeFailoverConfig(current.failover);
+        const failoverChanged = JSON.stringify(nextFailover) !== JSON.stringify(currentFailover);
+        if (
+          chosenModel !== (current.model_name ?? '')
+          || chosenEffort !== (current.thinking_effort ?? '')
+          || failoverChanged
+        ) {
           await projectApi.updateMember(projectMember.project_id, projectMember.id, {
             role: null,
             display_order: null,
             default_workspace_path: null,
             is_default: null,
             allowed_skill_ids: null,
-            execution_config: { ...current, model_name: chosenModel || null, thinking_effort: chosenEffort || null },
+            execution_config: {
+              ...current,
+              model_name: chosenModel || null,
+              thinking_effort: chosenEffort || null,
+              failover: nextFailover,
+            },
           });
         }
       } else {
         const current = member.execution_config ?? {};
         const currentModel = current.model_name ?? agent.model_name ?? '';
-        if (chosenModel !== currentModel || chosenEffort !== (current.thinking_effort ?? '')) {
+        const currentFailover = normalizeFailoverConfig(current.failover);
+        const modelChanged = chosenModel !== currentModel || chosenEffort !== (current.thinking_effort ?? '');
+        const failoverChanged = JSON.stringify(nextFailover) !== JSON.stringify(currentFailover);
+        if (modelChanged || failoverChanged) {
           await sessionAgentsApi.update(activeSessionId, member.id, {
             workspace_path: null,
             allowed_skill_ids: null,
-            model: { model_name: chosenModel || null, thinking_effort: chosenEffort || null },
+            model: modelChanged ? { model_name: chosenModel || null, thinking_effort: chosenEffort || null } : undefined,
+            ...(failoverChanged ? { failover: nextFailover } : {}),
           });
         }
       }
@@ -170,6 +302,13 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
               ))}
               {customModel && <option value={customModel}>{customModel}</option>}
             </select>
+            <input
+              type="text"
+              value={model}
+              disabled={saving}
+              onChange={event => pickModel(event.target.value)}
+              placeholder={zh ? '或直接输入精确模型 ID（如 claude-opus-4-6）' : 'Or type exact model ID (e.g. claude-opus-4-6)'}
+            />
           </label>
           {efforts.length > 0 ? (
             <label>{zh ? '思考强度' : 'Thinking effort'}
@@ -181,6 +320,94 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
           ) : catalog && (
             <p className="ui-sheet-hint">{zh ? '这个 Agent 没有思考强度设置，由模型自己决定。' : 'This agent has no thinking-effort setting; the model decides.'}</p>
           )}
+          <section className="ui-failover-box" aria-label={zh ? '额度用尽自动接力' : 'Quota auto-failover'}>
+            <div className="ui-failover-head">
+              <span>{zh ? '额度用尽自动接力' : 'Auto-failover'}</span>
+              <select
+                aria-label={zh ? '接力策略' : 'Failover strategy'}
+                value={failoverMode}
+                disabled={saving}
+                onChange={event => setFailoverMode(event.target.value as FailoverMode)}
+              >
+                <option value="on_limit">{zh ? '撞限流自动换家' : 'Auto on limit'}</option>
+                <option value="preemptive">{zh ? '达阈值提前切换' : 'Preemptive'}</option>
+                <option value="manual">{zh ? '仅提醒不切换' : 'Manual only'}</option>
+              </select>
+            </div>
+            {failoverMode === 'preemptive' && (
+              <label>
+                {zh ? '提前切换阈值 (%)' : 'Preempt threshold (%)'}
+                <input
+                  type="number"
+                  min={50}
+                  max={99}
+                  value={preemptThreshold}
+                  disabled={saving}
+                  onChange={event => setPreemptThreshold(Number(event.target.value))}
+                />
+              </label>
+            )}
+            {failoverChain.map((step, index) => {
+              const stepCatalog = catalogsByRunner[step.runner_type];
+              const stepModels = stepCatalog?.models ?? [];
+              const stepSelectedModel = stepModels.find(m => m.id === (step.model_name ?? ''));
+              const stepEfforts = stepSelectedModel
+                ? stepSelectedModel.efforts
+                : [...new Set(stepModels.flatMap(m => m.efforts))];
+              return (
+                <div key={`${step.runner_type}-${index}`} className="ui-failover-row">
+                  <select
+                    aria-label={zh ? `接力厂商 ${index + 1}` : `Fallback runner ${index + 1}`}
+                    value={step.runner_type}
+                    disabled={saving}
+                    onChange={event => updateFallbackStep(index, { runner_type: event.target.value as BaseCodingAgent })}
+                  >
+                    {runnerOptions.map(runner => (
+                      <option key={runner} value={runner}>{runner}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={zh ? `接力模型 ${index + 1}` : `Fallback model ${index + 1}`}
+                    value={step.model_name ?? ''}
+                    disabled={saving}
+                    onChange={event => updateFallbackStep(index, { model_name: event.target.value || null })}
+                  >
+                    <option value="">{zh ? 'CLI 默认' : 'CLI default'}</option>
+                    {stepModels.map(m => (
+                      <option key={m.id} value={m.id}>{m.label === m.id ? m.id : `${m.label} (${m.id})`}</option>
+                    ))}
+                    {step.model_name && !stepSelectedModel && (
+                      <option value={step.model_name}>{step.model_name}</option>
+                    )}
+                  </select>
+                  <select
+                    aria-label={zh ? `接力强度 ${index + 1}` : `Fallback effort ${index + 1}`}
+                    value={step.thinking_effort ?? ''}
+                    disabled={saving || stepEfforts.length === 0}
+                    onChange={event => updateFallbackStep(index, { thinking_effort: event.target.value || null })}
+                  >
+                    <option value="">{zh ? '默认' : 'Default'}</option>
+                    {stepEfforts.map(val => (
+                      <option key={val} value={val}>{val}</option>
+                    ))}
+                  </select>
+                  <span className="ui-failover-actions">
+                    <button type="button" disabled={saving || index === 0} onClick={() => moveFallbackStep(index, -1)} aria-label={zh ? '上移' : 'Move up'}><ArrowUp size={13} /></button>
+                    <button type="button" disabled={saving || index === failoverChain.length - 1} onClick={() => moveFallbackStep(index, 1)} aria-label={zh ? '下移' : 'Move down'}><ArrowDown size={13} /></button>
+                    <button type="button" disabled={saving} onClick={() => removeFallbackStep(index)} aria-label={zh ? '删除' : 'Remove'}><Trash2 size={13} /></button>
+                  </span>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="ui-failover-add"
+              disabled={saving || failoverChain.length >= MAX_FAILOVER_CHAIN}
+              onClick={addFallbackStep}
+            >
+              <Plus size={13} /> {zh ? '添加接力档位' : 'Add fallback'}
+            </button>
+          </section>
           <label>{zh ? '角色说明' : 'Role instructions'}
             <textarea value={role} disabled={saving} onChange={event => setRole(event.target.value)} rows={4} />
           </label>
@@ -193,8 +420,8 @@ export function AgentProfileSheet({ memberId, onClose }: { memberId: string; onC
             ))}
           </div>
           <p className="ui-sheet-hint">{zh
-            ? `模型和思考强度只用于${profile.projectMember ? '这个项目里的' : '这个群里的'}这个成员，下一次运行起生效。角色说明用于这个 Agent 的所有会话。`
-            : `Model and thinking effort apply to this member in ${profile.projectMember ? 'this project' : 'this group'}, from its next run. Role instructions apply to this agent across chats.`}
+            ? `模型、思考强度与接力链只用于${profile.projectMember ? '这个项目里的' : '这个群里的'}这个成员，下一次运行起生效。角色说明用于这个 Agent 的所有会话。`
+            : `Model, thinking effort, and failover apply to this member in ${profile.projectMember ? 'this project' : 'this group'}, from its next run. Role instructions apply to this agent across chats.`}
             {catalog && <>{' '}{zh ? `模型列表来自：${catalog.source}。` : `Models from: ${catalog.source}.`}</>}
           </p>
           <button className="ui-sheet-primary" type="submit" disabled={saving}>{zh ? '保存' : 'Save'}</button>

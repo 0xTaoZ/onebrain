@@ -1360,6 +1360,7 @@ impl ChatRunner {
         startup_timing: Arc<startup_timing::RunStartupTiming>,
         suppress_codex_tool_runtime_details: bool,
         acp_full_access: bool,
+        failover_ctx: failover::RunFailoverContext,
     ) {
         let db = self.db.clone();
         let sender = self.sender_for(session_id);
@@ -2411,8 +2412,171 @@ impl ChatRunner {
                             }
                         };
 
+                        let mut quota_failover_request: Option<(String, ChatMessage, bool)> = None;
+                        let effective_runner_key = crate::services::model_choice::runner_key(
+                            failover_ctx.effective_runner,
+                        );
+                        if matches!(completion_status, RunCompletionStatus::Succeeded) {
+                            let tokens = i64::from(token_usage.total_tokens);
+                            let _ = db::models::runtime_quota_state::RuntimeQuotaState::record_success_usage(
+                                &db.pool,
+                                &effective_runner_key,
+                                failover_ctx.effective_model.as_deref(),
+                                tokens,
+                                finished_at,
+                            )
+                            .await;
+                            if failover_ctx.effective_model.is_some() {
+                                let _ = db::models::runtime_quota_state::RuntimeQuotaState::record_success_usage(
+                                    &db.pool,
+                                    &effective_runner_key,
+                                    None,
+                                    tokens,
+                                    finished_at,
+                                )
+                                .await;
+                            }
+                        } else if matches!(completion_status, RunCompletionStatus::Failed) {
+                            let signal_text = if !error_content.is_empty() {
+                                error_content.as_str()
+                            } else {
+                                latest_assistant.as_str()
+                            };
+                            if let Some(signal) =
+                                executors::logs::api_errors::classify_limit_signal(
+                                    error_type.as_ref(),
+                                    signal_text,
+                                )
+                            {
+                                let _ = db::models::runtime_quota_state::RuntimeQuotaState::record_limit_hit(
+                                    &db.pool,
+                                    &effective_runner_key,
+                                    failover_ctx.effective_model.as_deref(),
+                                    signal.kind.as_str(),
+                                    signal.retry_after_secs,
+                                    Some(&signal.reason),
+                                    finished_at,
+                                )
+                                .await;
+                                if failover_ctx.effective_model.is_some()
+                                    && signal.kind
+                                        != executors::logs::api_errors::LimitSignalKind::SoftRateLimit
+                                {
+                                    let _ = db::models::runtime_quota_state::RuntimeQuotaState::record_limit_hit(
+                                        &db.pool,
+                                        &effective_runner_key,
+                                        None,
+                                        signal.kind.as_str(),
+                                        signal.retry_after_secs,
+                                        Some(&signal.reason),
+                                        finished_at,
+                                    )
+                                    .await;
+                                }
+
+                                let attempt = failover_ctx
+                                    .failover_override
+                                    .as_ref()
+                                    .map(|ov| ov.attempt)
+                                    .unwrap_or(0);
+                                if let Some(ref cfg) = failover_ctx.failover_config
+                                    && cfg.mode
+                                        != db::models::member_execution_config::FailoverMode::Manual
+                                    && !cfg.chain.is_empty()
+                                    && attempt < failover::MAX_FAILOVER_ATTEMPTS
+                                {
+                                    let mut tried_keys = failover_ctx
+                                        .failover_override
+                                        .as_ref()
+                                        .map(|ov| ov.tried_keys.clone())
+                                        .unwrap_or_default();
+                                    let current_key = failover::target_key(
+                                        failover_ctx.effective_runner,
+                                        failover_ctx.effective_model.as_deref(),
+                                    );
+                                    if !tried_keys.iter().any(|k| k == &current_key) {
+                                        tried_keys.push(current_key);
+                                    }
+                                    let quotas =
+                                        crate::services::quota::all_quotas_with_db(&db.pool).await;
+                                    if let Some(next_target) =
+                                        failover::pick_next_failover_target(
+                                            failover_ctx.effective_runner,
+                                            failover_ctx.effective_model.as_deref(),
+                                            cfg,
+                                            &quotas,
+                                            &tried_keys,
+                                            false,
+                                            finished_at.timestamp(),
+                                        )
+                                    {
+                                        let from_label = failover::format_target_label(
+                                            failover_ctx.effective_runner,
+                                            failover_ctx.effective_model.as_deref(),
+                                            None,
+                                        );
+                                        let to_label = failover::format_target_label(
+                                            next_target.runner_type,
+                                            next_target.model_name.as_deref(),
+                                            next_target.thinking_effort.as_deref(),
+                                        );
+                                        let notice_text = format!(
+                                            "{from_label} {} -> switched to {to_label} (Team Brain synced)",
+                                            signal.reason
+                                        );
+                                        let next_override = failover::FailoverOverride {
+                                            runner_type: next_target.runner_type,
+                                            model_name: next_target.model_name.clone(),
+                                            thinking_effort: next_target.thinking_effort.clone(),
+                                            attempt: attempt + 1,
+                                            tried_keys,
+                                            reason: signal.reason.clone(),
+                                            original_message_id: failover_ctx
+                                                .failover_override
+                                                .as_ref()
+                                                .map(|ov| ov.original_message_id)
+                                                .unwrap_or(source_message_id),
+                                        };
+                                        let notice_meta = serde_json::json!({
+                                            "quota_failover_notice": {
+                                                "from": from_label,
+                                                "to": to_label,
+                                                "reason": signal.reason,
+                                                "attempt": next_override.attempt,
+                                                "preemptive": false,
+                                            },
+                                            "quota_failover": next_override,
+                                            "chain_depth": chain_depth,
+                                            "mentions": [agent_name],
+                                        });
+                                        if let Ok(notice_msg) = crate::services::chat::create_message(
+                                            &db.pool,
+                                            session_id,
+                                            ChatSenderType::System,
+                                            None,
+                                            notice_text,
+                                            Some(notice_meta),
+                                        )
+                                        .await
+                                        {
+                                            runner.emit_message_new(session_id, notice_msg.clone());
+                                            let mut failover_msg = notice_msg;
+                                            failover_msg.content = source_message_content.clone();
+                                            failover_msg.created_at = source_message_created_at;
+                                            quota_failover_request = Some((
+                                                agent_name.clone(),
+                                                failover_msg,
+                                                track_source_message,
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // If there's an error but no messages were created, ensure we persist an error message
                         if messages_created == 0
+                            && quota_failover_request.is_none()
                             && let Some(visible_error_content) = visible_error_content
                         {
                             tracing::info!(
@@ -2448,7 +2612,9 @@ impl ChatRunner {
                             }
                         }
 
-                        if matches!(completion_status, RunCompletionStatus::Failed) {
+                        if matches!(completion_status, RunCompletionStatus::Failed)
+                            && quota_failover_request.is_none()
+                        {
                             let failure_detail = visible_error_content
                                 .or_else(|| {
                                     (!error_content.is_empty()).then_some(error_content.as_str())
@@ -2479,10 +2645,12 @@ impl ChatRunner {
                         }
 
                         let final_state = match completion_status {
-                            RunCompletionStatus::Failed => ChatSessionAgentState::Dead,
-                            RunCompletionStatus::Succeeded | RunCompletionStatus::Stopped => {
-                                ChatSessionAgentState::Idle
+                            RunCompletionStatus::Failed if quota_failover_request.is_none() => {
+                                ChatSessionAgentState::Dead
                             }
+                            RunCompletionStatus::Failed
+                            | RunCompletionStatus::Succeeded
+                            | RunCompletionStatus::Stopped => ChatSessionAgentState::Idle,
                         };
 
                         let delivery_service = QueuedMessageService::new();
@@ -2496,7 +2664,8 @@ impl ChatRunner {
                                         run_id,
                                         session_agent_id,
                                         delivery.revision,
-                                        protocol_retry_request.is_none(),
+                                        protocol_retry_request.is_none()
+                                            && quota_failover_request.is_none(),
                                     )
                                     .await
                                 {
@@ -2590,7 +2759,10 @@ impl ChatRunner {
                             started_at: None,
                         });
 
-                        if track_source_message && protocol_retry_request.is_none() {
+                        if track_source_message
+                            && protocol_retry_request.is_none()
+                            && quota_failover_request.is_none()
+                        {
                             // Emit MentionAcknowledged completed/failed event
                             let mention_status = match completion_status {
                                 RunCompletionStatus::Failed => MentionStatus::Failed,
@@ -2774,6 +2946,72 @@ impl ChatRunner {
                                         agent_name = %retry_agent_name,
                                         error = %err,
                                         "protocol retry run failed to dispatch"
+                                    );
+                                }
+                                break;
+                            }
+
+                            if let Some((
+                                failover_agent_name,
+                                failover_message,
+                                failover_track_source,
+                            )) = quota_failover_request
+                            {
+                                tracing::info!(
+                                    session_id = %session_id,
+                                    session_agent_id = %session_agent_id,
+                                    agent_id = %agent_id,
+                                    run_id = %run_id,
+                                    agent_name = %failover_agent_name,
+                                    "dispatching quota failover run after current run reached idle"
+                                );
+                                let failover_member = runner
+                                    .resolve_session_agent_by_id(session_id, session_agent_id)
+                                    .await;
+                                let failover_result = match failover_member {
+                                    Ok(Some(member)) => {
+                                        let target_result = db::models::chat_message_target::ChatMessageTarget::record_protocol_retry(
+                                            &runner.db.pool,
+                                            &db::models::chat_message_target::CreateChatMessageTarget {
+                                                message_id: failover_message.id,
+                                                ordinal: 0,
+                                                session_id,
+                                                session_agent_id: Some(member.session_agent_id),
+                                                project_member_id: member.project_member_id,
+                                                agent_id: member.agent_id,
+                                                member_name_snapshot: member.member_name.clone(),
+                                                route_kind: db::models::chat_message_target::ChatMessageTargetRouteKind::ProtocolRetry,
+                                                resolution_status: db::models::chat_message_target::ChatMessageTargetResolutionStatus::Resolved,
+                                            },
+                                        )
+                                        .await;
+                                        match target_result {
+                                            Ok(_) => {
+                                                runner
+                                                    .run_agent_internal(
+                                                        AgentRunTarget {
+                                                            member,
+                                                            claimed_queue_id: None,
+                                                        },
+                                                        &failover_message,
+                                                        failover_track_source,
+                                                    )
+                                                    .await
+                                            }
+                                            Err(err) => Err(ChatRunnerError::Database(err)),
+                                        }
+                                    }
+                                    Ok(None) => Err(ChatRunnerError::AgentNotFound(
+                                        session_agent_id.to_string(),
+                                    )),
+                                    Err(err) => Err(err),
+                                };
+                                if let Err(err) = failover_result {
+                                    tracing::warn!(
+                                        session_id = %session_id,
+                                        agent_name = %failover_agent_name,
+                                        error = %err,
+                                        "quota failover run failed to dispatch"
                                     );
                                 }
                                 break;

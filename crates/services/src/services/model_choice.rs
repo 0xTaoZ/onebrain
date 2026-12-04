@@ -8,7 +8,10 @@
 use db::models::{chat_agent::ChatAgent, member_execution_config::MemberExecutionConfig};
 use executors::{
     executors::BaseCodingAgent,
-    model_catalog::{ModelCatalog, effort_is_supported, local_catalog, plain_catalog},
+    model_catalog::{
+        ModelCatalog, ModelChoice, effort_is_supported, local_catalog, plain_catalog,
+        supported_efforts_for,
+    },
 };
 
 use super::{agent_runtime::list_runtime_statuses, member_execution::parse_runner_type};
@@ -21,8 +24,8 @@ pub fn runner_key(runner: BaseCodingAgent) -> String {
         .unwrap_or_default()
 }
 
-/// Models and effort levels for one runner on this machine. Falls back to the
-/// names the last runtime check discovered when no local catalog exists.
+/// Models and effort levels for one runner on this machine. Merges local catalogs
+/// with models discovered by live runtime checks so exact model IDs are never lost.
 pub async fn catalog_for(runner: BaseCodingAgent) -> ModelCatalog {
     let key = runner_key(runner);
     let lookup = key.clone();
@@ -30,9 +33,6 @@ pub async fn catalog_for(runner: BaseCodingAgent) -> ModelCatalog {
         .await
         .ok()
         .flatten();
-    if let Some(catalog) = local {
-        return catalog;
-    }
     let discovered = list_runtime_statuses()
         .await
         .ok()
@@ -44,6 +44,25 @@ pub async fn catalog_for(runner: BaseCodingAgent) -> ModelCatalog {
                 .map(|status| status.discovered_models)
         })
         .unwrap_or_default();
+
+    if let Some(mut catalog) = local {
+        let efforts: Vec<String> = supported_efforts_for(&key)
+            .iter()
+            .map(|e| (*e).to_string())
+            .collect();
+        for model_id in discovered {
+            let clean = model_id.trim();
+            if !clean.is_empty() && !catalog.models.iter().any(|m| m.id == clean) {
+                catalog.models.push(ModelChoice {
+                    id: clean.to_string(),
+                    label: clean.to_string(),
+                    efforts: efforts.clone(),
+                    default_effort: None,
+                });
+            }
+        }
+        return catalog;
+    }
     plain_catalog(&key, &discovered, "last runtime check")
 }
 

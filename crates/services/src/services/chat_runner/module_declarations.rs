@@ -1,4 +1,5 @@
 mod activity_log;
+mod failover;
 mod handoff;
 mod routing;
 mod prompting;

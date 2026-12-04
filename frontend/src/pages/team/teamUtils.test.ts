@@ -159,6 +159,7 @@ console.log("Team ACP config matching: PASS");
 // --- Runner ACP support classification ---------------------------------
 
 const acpRunners = [
+  "ANTIGRAVITY",
   "DEEPSEEK_HARNESS",
   "GEMINI",
   "HERMES",

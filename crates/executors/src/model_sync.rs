@@ -154,6 +154,8 @@ fn supports_model(config: &CodingAgent) -> bool {
             | CodingAgent::QoderCli(_)
             | CodingAgent::Pi(_)
             | CodingAgent::Hermes(_)
+            | CodingAgent::DeepseekHarness(_)
+            | CodingAgent::Antigravity(_)
     )
 }
 
@@ -219,6 +221,16 @@ pub fn with_model(config: &CodingAgent, model: &str) -> Option<CodingAgent> {
             let mut next = base.clone();
             next.model = Some(model);
             Some(CodingAgent::Hermes(next))
+        }
+        CodingAgent::DeepseekHarness(base) => {
+            let mut next = base.clone();
+            next.model = Some(model);
+            Some(CodingAgent::DeepseekHarness(next))
+        }
+        CodingAgent::Antigravity(base) => {
+            let mut next = base.clone();
+            next.model = Some(model);
+            Some(CodingAgent::Antigravity(next))
         }
         _ => None,
     }
@@ -296,6 +308,12 @@ fn with_thinking_or_variant(
             let mut next = base.clone();
             next.thinking_effort = Some(effort.to_string());
             Some(CodingAgent::KimiCode(next))
+        }
+        CodingAgent::Antigravity(base) => {
+            let effort = thinking_effort?;
+            let mut next = base.clone();
+            next.thinking_effort = Some(effort.to_string());
+            Some(CodingAgent::Antigravity(next))
         }
         CodingAgent::QoderCli(_) => None,
         _ => None,

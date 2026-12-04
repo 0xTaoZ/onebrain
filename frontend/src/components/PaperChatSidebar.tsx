@@ -1,6 +1,6 @@
 import { AgentProfileSheet } from './AgentProfileSheet';
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowLeft, FolderKanban, MessageCircle, Plus, Search, Settings, Users, X } from 'lucide-react';
+import { ArrowLeft, Brain, FolderKanban, MessageCircle, Plus, Search, Settings, Users, X } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { AgentCharacterAvatar } from './AgentCharacterAvatar';
 import { MemberActivityHeatmap } from './MemberActivityHeatmap';
@@ -73,6 +73,9 @@ export function PaperChatSidebar({ activePage, workspaceNavigation, onSessionSel
           <span className="paper-connect-avatar"><Plus size={24} /></span><span>{zh ? '接入成员' : 'Add agent'}</span>
         </button>
         <div className="paper-rail-footer">
+          <button type="button" className="paper-rail-person" aria-pressed={activePage === 'brain'} onClick={() => onNavigate('brain')}>
+            <span className="paper-rail-tool"><Brain size={21} /></span><span>{zh ? '大脑' : 'Brain'}</span>
+          </button>
           <button type="button" className="paper-rail-person" aria-pressed={navigationVisible} onClick={() => setShowWorkspace(value => !value)}>
             <span className="paper-rail-tool"><FolderKanban size={21} /></span><span>{zh ? '工作台' : 'Workspace'}</span>
           </button>
@@ -125,7 +128,7 @@ export function PaperChatSidebar({ activePage, workspaceNavigation, onSessionSel
               {membersAsync.loading && <p className="paper-list-notice" role="status">{zh ? '正在加载成员…' : 'Loading members…'}</p>}
               {visibleMembers.filter(member => member.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(member => <div key={member.id} className="paper-contact">
                 <button type="button" className="paper-contact-heading" aria-expanded={selectedMember?.id === member.id} onClick={() => setSelectedMemberId(selectedMember?.id === member.id ? null : member.id)}>
-                  <PaperMemberAvatar member={member} /><span><strong>{member.name.replace(/^@/, '')}</strong><small>{modelLabel(member)}</small>{(() => { const quota = quotas.find(item => item.runner === member.runner); return quota ? <QuotaBars quota={quota} zh={zh} /> : null; })()}</span><span className="paper-contact-expand">{selectedMember?.id === member.id ? '−' : '+'}</span>
+                  <PaperMemberAvatar member={member} /><span><strong>{member.name.replace(/^@/, '')}</strong><small>{modelLabel(member)}</small>{(() => { const quota = quotas.find(item => item.runner === member.runner && item.model_name === member.modelName) ?? quotas.find(item => item.runner === member.runner && !item.model_name) ?? quotas.find(item => item.runner === member.runner); return quota ? <QuotaBars quota={quota} zh={zh} /> : null; })()}</span><span className="paper-contact-expand">{selectedMember?.id === member.id ? '−' : '+'}</span>
                 </button>
                 {selectedMember?.id === member.id && <div className="paper-contact-detail"><span className="paper-status" data-status={member.status}><i />{status(member)}</span><p>{member.roleDetail}</p><button type="button" onClick={() => setEditingMemberId(member.id)}>{zh ? `换模型（现在：${modelLabel(member)}）` : `Change model (now: ${modelLabel(member)})`}</button><MemberActivityHeatmap sessionAgentId={member.id} label={total => (zh ? `近半年运行 ${total} 次` : `${total} runs in the last 6 months`)} /><button type="button" onClick={() => { void copyPlainText(`@${member.name.replace(/^@/, '')} `).then(ok => showToast(ok ? (zh ? '已复制成员称呼，粘贴到聊天输入框即可。' : 'Mention copied. Paste it into the composer.') : (zh ? '复制失败，请在输入框中输入 @ 选择成员。' : 'Could not copy. Type @ in the composer.'))); }}>{zh ? '复制 @称呼' : 'Copy @mention'}</button></div>}
               </div>)}

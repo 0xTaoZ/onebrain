@@ -151,6 +151,17 @@ import type {
   UndoRunResult,
   ChatAuditEvent,
   BrainOverview,
+  BrainImportScanResponse,
+  BrainImportItem,
+  BrainImportApplyResponse,
+  AdoptDecisionRequest,
+  AdoptDecisionResponse,
+  BrainRecallStats,
+  BrainRecallIngestResponse,
+  BrainRecallSearchResponse,
+  BrainRecallForgetResponse,
+  BrainRecallPromoteRequest,
+  BrainRecallPromoteResponse,
   RuntimeQuota,
   BrainFileContent,
   BrainSearchHit,
@@ -1583,6 +1594,13 @@ export const quotaApi = {
   /** Subscription quota the agent CLIs recorded on this machine. */
   list: async (): Promise<RuntimeQuota[]> =>
     handleApiResponse<RuntimeQuota[]>(await makeRequest(`/api/agents/quota`)),
+  resetCooldown: async (scopeKey: string): Promise<boolean> =>
+    handleApiResponse<boolean>(
+      await makeRequest(
+        `/api/agents/quota/${encodeURIComponent(scopeKey)}/reset-cooldown`,
+        { method: "POST" },
+      ),
+    ),
 };
 
 export const brainApi = {
@@ -1602,6 +1620,66 @@ export const brainApi = {
       }),
     );
   },
+  scanImport: async (): Promise<BrainImportScanResponse> =>
+    handleApiResponse<BrainImportScanResponse>(
+      await makeRequest(`/api/chat/brain/import/scan`),
+    ),
+  applyImport: async (
+    items: BrainImportItem[],
+  ): Promise<BrainImportApplyResponse> =>
+    handleApiResponse<BrainImportApplyResponse>(
+      await makeRequest(`/api/chat/brain/import/apply`, {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      }),
+    ),
+  adoptDecision: async (
+    request: AdoptDecisionRequest,
+  ): Promise<AdoptDecisionResponse> =>
+    handleApiResponse<AdoptDecisionResponse>(
+      await makeRequest(`/api/chat/brain/adopt`, {
+        method: "POST",
+        body: JSON.stringify(request),
+      }),
+    ),
+  recallStats: async (): Promise<BrainRecallStats> =>
+    handleApiResponse<BrainRecallStats>(
+      await makeRequest(`/api/chat/brain/recall/stats`),
+    ),
+  recallIngest: async (): Promise<BrainRecallIngestResponse> =>
+    handleApiResponse<BrainRecallIngestResponse>(
+      await makeRequest(`/api/chat/brain/recall/ingest`, { method: "POST" }),
+    ),
+  recallSearch: async (params: {
+    q: string;
+    limit?: number;
+    agent?: string;
+    project?: string;
+    since?: string;
+    context?: boolean;
+    include_private?: boolean;
+  }): Promise<BrainRecallSearchResponse> =>
+    handleApiResponse<BrainRecallSearchResponse>(
+      await makeRequest(`/api/chat/brain/recall/search${qs(params)}`),
+    ),
+  recallForget: async (
+    sessionId: string,
+  ): Promise<BrainRecallForgetResponse> =>
+    handleApiResponse<BrainRecallForgetResponse>(
+      await makeRequest(`/api/chat/brain/recall/forget`, {
+        method: "POST",
+        body: JSON.stringify({ session_id: sessionId }),
+      }),
+    ),
+  recallPromote: async (
+    request: BrainRecallPromoteRequest,
+  ): Promise<BrainRecallPromoteResponse> =>
+    handleApiResponse<BrainRecallPromoteResponse>(
+      await makeRequest(`/api/chat/brain/recall/promote`, {
+        method: "POST",
+        body: JSON.stringify(request),
+      }),
+    ),
 };
 
 export const chatAuditApi = {

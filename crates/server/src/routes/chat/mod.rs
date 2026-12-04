@@ -308,6 +308,29 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
                     "/brain/restore",
                     axum::routing::post(brain::restore_brain_file),
                 )
+                .route("/brain/import/scan", get(brain::scan_brain_import))
+                .route(
+                    "/brain/import/apply",
+                    axum::routing::post(brain::apply_brain_import),
+                )
+                .route(
+                    "/brain/adopt",
+                    axum::routing::post(brain::adopt_brain_decision),
+                )
+                .route("/brain/recall/stats", get(brain::get_brain_recall_stats))
+                .route(
+                    "/brain/recall/ingest",
+                    axum::routing::post(brain::ingest_brain_recall),
+                )
+                .route("/brain/recall/search", get(brain::search_brain_recall))
+                .route(
+                    "/brain/recall/forget",
+                    axum::routing::post(brain::forget_brain_recall),
+                )
+                .route(
+                    "/brain/recall/promote",
+                    axum::routing::post(brain::promote_brain_recall),
+                )
                 .route(
                     "/schedules/preview",
                     axum::routing::post(schedules::preview_schedule),

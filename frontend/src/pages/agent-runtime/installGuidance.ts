@@ -69,6 +69,19 @@ const DEEPSEEK_HARNESS_PNPM_VERSION = "11.7.0";
 
 const INSTALL_GUIDES: Partial<Record<BaseCodingAgent, AgentInstallGuideEntry>> =
   {
+    ANTIGRAVITY: {
+      requiresNode: false,
+      requiresNpm: false,
+      requiresNpx: false,
+      documentationUrl: "https://antigravity.google",
+      windowsSupport: "supported",
+      installCommands: {
+        posix: ["agy install"],
+        windows: ["agy install"],
+      },
+      authCommands: ["agy"],
+      authEnvVars: ["ANTIGRAVITY_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY"],
+    },
     CLAUDE_CODE: {
       requiresNode: true,
       requiresNpm: true,

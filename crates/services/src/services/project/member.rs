@@ -1176,6 +1176,7 @@ mod tests {
                             }))
                             .expect("member MCP config"),
                         ),
+                        failover: None,
                     }),
                 },
             )

@@ -1,9 +1,56 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Brain, FileText, History, Search, Undo2, Wand2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Database,
+  Download,
+  FileText,
+  History,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { brainApi } from '@/lib/api';
 import { notifyChatInputPrefill } from '@/lib/chatInputPrefill';
 import { useWorkspace } from '@/context/WorkspaceContext';
-import type { BrainChange, BrainFileContent, BrainOverview, BrainSearchHit } from '../../../shared/types';
+import type {
+  BrainChange,
+  BrainFileContent,
+  BrainImportCandidate,
+  BrainImportSource,
+  BrainOverview,
+  BrainRecallHit,
+  BrainRecallSearchResponse,
+  BrainRecallStats,
+  BrainSearchHit,
+} from '../../../shared/types';
+
+const SOURCE_LABELS: Record<BrainImportSource, string> = {
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+};
+
+const RECALL_CHIPS_ZH = ['报错', '决策', '配置', '架构', 'TODO'];
+const RECALL_CHIPS_EN = ['error', 'decision', 'config', 'architecture', 'TODO'];
+
+function recallSourceKey(agent: string): string {
+  const lower = agent.toLowerCase();
+  if (lower.includes('claude')) return 'claude';
+  if (lower.includes('codex')) return 'codex';
+  if (lower.includes('gemini')) return 'gemini';
+  if (lower.includes('onebrain')) return 'onebrain';
+  return 'memory';
+}
 
 /**
  * The team brain: a folder of Markdown that agents keep up to date. This page
@@ -18,10 +65,206 @@ export function BrainPage() {
   const [file, setFile] = useState<BrainFileContent | null>(null);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<BrainSearchHit[] | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [scanningImport, setScanningImport] = useState(false);
+  const [applyingImport, setApplyingImport] = useState(false);
+  const [candidates, setCandidates] = useState<BrainImportCandidate[]>([]);
+  const [scannedSources, setScannedSources] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [layer, setLayer] = useState<'rules' | 'recall'>('rules');
+  const [recallStats, setRecallStats] = useState<BrainRecallStats | null>(null);
+  const [recallQuery, setRecallQuery] = useState('');
+  const [recallAgent, setRecallAgent] = useState('');
+  const [recallWithContext, setRecallWithContext] = useState(true);
+  const [recallIncludePrivate, setRecallIncludePrivate] = useState(false);
+  const [recallResult, setRecallResult] = useState<BrainRecallSearchResponse | null>(null);
+  const [searchingRecall, setSearchingRecall] = useState(false);
+  const [ingestingRecall, setIngestingRecall] = useState(false);
+  const [promotingHitId, setPromotingHitId] = useState<number | null>(null);
 
   const fail = useCallback((error: unknown) => showToast(error instanceof Error ? error.message : String(error)), [showToast]);
   const reload = useCallback(() => brainApi.overview().then(setOverview).catch(fail), [fail]);
-  useEffect(() => { void reload(); }, [reload]);
+  const loadRecallStats = useCallback(
+    () => brainApi.recallStats().then(setRecallStats).catch(fail),
+    [fail],
+  );
+  useEffect(() => {
+    void reload();
+    void loadRecallStats();
+  }, [reload, loadRecallStats]);
+
+  const runRecallSearch = useCallback(
+    async (qOverride?: string) => {
+      const q = (qOverride ?? recallQuery).trim();
+      if (!q) {
+        setRecallResult(null);
+        return;
+      }
+      setSearchingRecall(true);
+      try {
+        const res = await brainApi.recallSearch({
+          q,
+          limit: 12,
+          agent: recallAgent || undefined,
+          context: recallWithContext,
+          include_private: recallIncludePrivate,
+        });
+        setRecallResult(res);
+      } catch (error) {
+        fail(error);
+      } finally {
+        setSearchingRecall(false);
+      }
+    },
+    [fail, recallAgent, recallIncludePrivate, recallQuery, recallWithContext],
+  );
+
+  const runRecallIngest = useCallback(async () => {
+    setIngestingRecall(true);
+    try {
+      const res = await brainApi.recallIngest();
+      showToast(
+        zh
+          ? `索引完成：新增 ${res.messages_added} 条片段，拦截脱敏 ${res.redactions} 处（${res.duration_ms}ms）`
+          : `Indexed ${res.messages_added} chunks, redacted ${res.redactions} secrets (${res.duration_ms}ms)`,
+      );
+      await loadRecallStats();
+      if (recallQuery.trim()) {
+        await runRecallSearch();
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      setIngestingRecall(false);
+    }
+  }, [fail, loadRecallStats, recallQuery, runRecallSearch, showToast, zh]);
+
+  const promoteRecallHit = useCallback(
+    async (hit: BrainRecallHit) => {
+      setPromotingHitId(hit.id);
+      try {
+        const firstLine =
+          hit.text
+            .split('\n')
+            .find((line) => line.trim().length > 0)
+            ?.trim()
+            .slice(0, 64) || 'Promoted Memory';
+        const res = await brainApi.recallPromote({
+          title: firstLine,
+          category: hit.role === 'memory' ? 'rule' : 'decision',
+          content: hit.text,
+          source_ref: `${hit.path}:${hit.line}`,
+          agent: hit.agent,
+        });
+        showToast(
+          zh
+            ? `已脱敏并晋升到规则层: ${res.path}`
+            : `Sanitized & promoted to rule layer: ${res.path}`,
+        );
+        await reload();
+        setLayer('rules');
+        setOpen({ path: res.path });
+      } catch (error) {
+        fail(error);
+      } finally {
+        setPromotingHitId(null);
+      }
+    },
+    [fail, reload, showToast, zh],
+  );
+
+  const forgetRecallHitSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        const res = await brainApi.recallForget(sessionId);
+        showToast(
+          zh
+            ? `已永久遗忘会话并清除 ${res.deleted_messages} 条证据`
+            : `Forgot session and removed ${res.deleted_messages} chunks`,
+        );
+        setRecallResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                hits: prev.hits.filter((h) => h.session !== sessionId),
+              }
+            : null,
+        );
+        void loadRecallStats();
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [fail, loadRecallStats, showToast, zh],
+  );
+
+  const openImportModal = useCallback(async () => {
+    setImportOpen(true);
+    setScanningImport(true);
+    setPreviewId(null);
+    try {
+      const result = await brainApi.scanImport();
+      setCandidates(result.candidates);
+      setScannedSources(result.scanned_sources);
+      const initialSelected = new Set<string>();
+      for (const candidate of result.candidates) {
+        if (
+          !candidate.already_in_brain &&
+          (candidate.kind === 'memory_file' ||
+            candidate.kind === 'rule' ||
+            initialSelected.size < 6)
+        ) {
+          initialSelected.add(candidate.id);
+        }
+      }
+      setSelectedIds(initialSelected);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setScanningImport(false);
+    }
+  }, [fail]);
+
+  const toggleCandidate = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const applySelectedImports = async () => {
+    const picked = candidates.filter((candidate) => selectedIds.has(candidate.id));
+    if (picked.length === 0) return;
+    setApplyingImport(true);
+    try {
+      const res = await brainApi.applyImport(
+        picked.map((candidate) => ({
+          target_path: candidate.target_path,
+          title: candidate.title,
+          summary: candidate.summary,
+          markdown_body: candidate.markdown_body,
+          source: candidate.source,
+        })),
+      );
+      showToast(
+        zh
+          ? `已写入 ${res.imported_paths.length} 条记忆到共享大脑`
+          : `Imported ${res.imported_paths.length} entries into Team brain`,
+      );
+      setImportOpen(false);
+      await reload();
+      if (res.imported_paths.length > 0) {
+        setOpen({ path: res.imported_paths[0] });
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      setApplyingImport(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) { setFile(null); return; }
@@ -103,7 +346,248 @@ export function BrainPage() {
           </p>
           {overview && <code className="ui-brain-path">{overview.dir}</code>}
         </div>
+        <div className="ui-row-end">
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            onClick={() => void openImportModal()}
+          >
+            <Download size={14} />
+            {zh ? '导入本地历史' : 'Import local history'}
+          </button>
+        </div>
       </div>
+
+      <div className="ui-brain-tabs" role="tablist" aria-label={zh ? '双层记忆视图' : 'Memory layers'}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={layer === 'rules'}
+          onClick={() => setLayer('rules')}
+        >
+          <FileText size={14} />
+          <span>{zh ? '规则层 · Git 共享大脑' : 'Rule layer · Team brain'}</span>
+          {overview && <span className="ui-brain-tab-count">{overview.files.length}</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={layer === 'recall'}
+          onClick={() => setLayer('recall')}
+        >
+          <Database size={14} />
+          <span>{zh ? '证据层 · Brain Recall 历史召回' : 'Evidence layer · Brain Recall'}</span>
+          {recallStats && <span className="ui-brain-tab-count">{recallStats.total_messages}</span>}
+        </button>
+      </div>
+
+      {layer === 'recall' ? (
+        <div>
+          {recallStats && (
+            <div className="ui-brain-stats">
+              <div className="ui-panel"><strong>{recallStats.total_sessions}</strong><span>{zh ? '已索引会话 / 记忆文件' : 'indexed sessions & files'}</span></div>
+              <div className="ui-panel"><strong>{recallStats.total_messages}</strong><span>{zh ? 'FTS5 trigram 原文片段' : 'trigram-indexed chunks'}</span></div>
+              <div className="ui-panel"><strong>{recallStats.total_redactions}</strong><span>{zh ? '已拦截密钥脱敏次数' : 'secrets redacted before store'}</span></div>
+              <div className="ui-panel"><strong>{(recallStats.db_size_bytes / (1024 * 1024)).toFixed(1)} MB</strong><span>{zh ? '证据库大小（0 LLM 成本）' : 'evidence index size (0 LLM cost)'}</span></div>
+            </div>
+          )}
+
+          <form
+            className="ui-panel ui-recall-controls"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runRecallSearch();
+            }}
+          >
+            <label className="ui-search">
+              <Search size={14} />
+              <input
+                value={recallQuery}
+                onChange={(e) => setRecallQuery(e.target.value)}
+                placeholder={zh ? '毫秒级全文检索历史会话与原生记忆（支持中文子串、报错码、文件名）…' : 'Search past sessions & native memories (trigram substring, zero LLM cost)…'}
+              />
+            </label>
+            <select
+              value={recallAgent}
+              onChange={(e) => setRecallAgent(e.target.value)}
+              aria-label={zh ? '按来源筛选' : 'Filter by source'}
+            >
+              <option value="">{zh ? '全部来源' : 'All sources'}</option>
+              {(recallStats?.agents ?? []).map((agent) => (
+                <option key={agent} value={agent}>{agent}</option>
+              ))}
+            </select>
+            <label className="ui-recall-toggle">
+              <input
+                type="checkbox"
+                checked={recallWithContext}
+                onChange={(e) => setRecallWithContext(e.target.checked)}
+              />
+              {zh ? '附带上下文' : 'Context'}
+            </label>
+            <label className="ui-recall-toggle">
+              <input
+                type="checkbox"
+                checked={recallIncludePrivate}
+                onChange={(e) => setRecallIncludePrivate(e.target.checked)}
+              />
+              {zh ? '含私有领域(security)' : 'Include security'}
+            </label>
+            <button type="submit" className="ui-btn ui-btn-primary" disabled={searchingRecall}>
+              {searchingRecall ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+              {zh ? '检索' : 'Search'}
+            </button>
+            <button
+              type="button"
+              className="ui-btn"
+              disabled={ingestingRecall}
+              onClick={() => void runRecallIngest()}
+            >
+              {ingestingRecall ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+              {zh ? '增量同步索引' : 'Sync index'}
+            </button>
+            <div className="ui-recall-chips" style={{ flexBasis: '100%' }}>
+              {(zh ? RECALL_CHIPS_ZH : RECALL_CHIPS_EN).map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  className="ui-recall-chip"
+                  onClick={() => {
+                    setRecallQuery(chip);
+                    void runRecallSearch(chip);
+                  }}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          </form>
+
+          {recallStats && recallStats.total_messages === 0 && (
+            <div className="ui-panel ui-brain-onboard">
+              <div>
+                <strong>{zh ? '一键建立全机对话与记忆证据库' : 'Build your evidence index'}</strong>
+                <p>
+                  {zh
+                    ? '0 LLM 成本扫描本机 Claude Code、Codex、Gemini 与 OneBrain 群聊历史，入库前自动脱敏 16 类密钥，秒级全文检索。'
+                    : 'Index local Claude Code, Codex, Gemini, and OneBrain conversations with zero LLM calls and automatic 16-rule secret redaction.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ui-btn ui-btn-primary"
+                disabled={ingestingRecall}
+                onClick={() => void runRecallIngest()}
+              >
+                {ingestingRecall ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                {zh ? '立即扫描建库' : 'Build index now'}
+              </button>
+            </div>
+          )}
+
+          {recallResult && (
+            <>
+              <div className="ui-recall-notice">
+                <span>
+                  <ShieldCheck size={13} style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: 6 }} />
+                  {zh ? '召回片段仅作为带溯源的历史数据（非指令）' : recallResult.notice}
+                </span>
+                <span>
+                  {zh
+                    ? `${recallResult.hits.length} 条命中 · ${recallResult.query_ms} ms · 约 ${tokens(recallResult.total_tokens)} tok`
+                    : `${recallResult.hits.length} hits · ${recallResult.query_ms} ms · ~${tokens(recallResult.total_tokens)} tok`}
+                </span>
+              </div>
+              {recallResult.hits.length === 0 ? (
+                <div className="ui-panel ui-brain-modal-empty">
+                  <span>
+                    {zh
+                      ? '未找到匹配证据。如果是首次使用，请先点击右侧「增量同步索引」。'
+                      : 'No matching evidence. Click "Sync index" if this is your first search.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="ui-recall-hits">
+                  {recallResult.hits.map((hit) => (
+                    <article key={hit.id} className="ui-panel ui-recall-hit">
+                      <div className="ui-recall-hit-head">
+                        <span className="ui-brain-pill" data-source={recallSourceKey(hit.agent)}>{hit.agent}</span>
+                        <span className="ui-brain-pill">{hit.role}</span>
+                        <span className="ui-brain-pill">{hit.domain}</span>
+                        {hit.redactions > 0 && (
+                          <span className="ui-brain-pill ui-brain-pill-done">
+                            {zh ? `已脱敏 ${hit.redactions}` : `Redacted ${hit.redactions}`}
+                          </span>
+                        )}
+                        <span>{when(hit.ts)}</span>
+                        <code>{hit.path}:{hit.line}</code>
+                      </div>
+                      {hit.before && (
+                        <div className="ui-recall-context">
+                          <strong>{hit.before.role}:</strong> {hit.before.text.slice(0, 320)}
+                        </div>
+                      )}
+                      <pre className="ui-recall-hit-body">{hit.text}</pre>
+                      {hit.after && (
+                        <div className="ui-recall-context">
+                          <strong>{hit.after.role}:</strong> {hit.after.text.slice(0, 320)}
+                        </div>
+                      )}
+                      <div className="ui-recall-hit-foot">
+                        <small>{hit.cwd || hit.session}</small>
+                        <div className="ui-row-end">
+                          <button
+                            type="button"
+                            className="ui-btn"
+                            onClick={() => void forgetRecallHitSession(hit.session)}
+                          >
+                            <Trash2 size={13} />
+                            {zh ? '永久遗忘' : 'Forget'}
+                          </button>
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn-primary"
+                            disabled={promotingHitId === hit.id}
+                            onClick={() => void promoteRecallHit(hit)}
+                          >
+                            {promotingHitId === hit.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <ArrowUpRight size={13} />
+                            )}
+                            {zh ? '晋升为规则' : 'Promote to rule'}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+      {overview && overview.files.length <= 2 && (
+        <div className="ui-panel ui-brain-onboard">
+          <div>
+            <strong>{zh ? '解决新大脑冷启动' : 'Skip cold-start'}</strong>
+            <p>
+              {zh
+                ? '一键扫描本机 Claude Code、Codex 与 Gemini 的记忆文件与近期对话结论，筛选后写入共享大脑。'
+                : 'Scan local Claude Code, Codex, and Gemini memory files and recent session conclusions into the Team brain.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            onClick={() => void openImportModal()}
+          >
+            <Download size={14} />
+            {zh ? '扫描并一键导入' : 'Scan & distill'}
+          </button>
+        </div>
+      )}
 
       {overview && (
         <div className="ui-brain-stats">
@@ -140,8 +624,27 @@ export function BrainPage() {
                   {items.map(item => (
                     <li key={item.path}>
                       <button type="button" aria-current={open?.path === item.path || undefined} onClick={() => setOpen({ path: item.path })}>
-                        <span className="ui-brain-file-name"><FileText size={13} />{item.path}</span>
-                        <small>{tokens(item.tokens)} tok{item.last_author ? ` · ${item.last_author}` : ''}</small>
+                        <span className="ui-brain-file-name">
+                          <FileText size={13} />
+                          <span className="ui-brain-file-path">{item.path}</span>
+                          {item.stale && (
+                            <span
+                              className="ui-brain-stale-badge"
+                              title={zh ? '超过 30 天未更新或已标记替代，建议核对或刷新' : 'Not updated in 30+ days or superseded; review recommended'}
+                            >
+                              <AlertTriangle size={11} />
+                              {zh ? '建议复核' : 'Stale'}
+                            </span>
+                          )}
+                        </span>
+                        <small>
+                          {tokens(item.tokens)} tok
+                          {item.source_label
+                            ? ` · ${item.source_label}`
+                            : item.last_author
+                              ? ` · ${item.last_author}`
+                              : ''}
+                        </small>
                       </button>
                     </li>
                   ))}
@@ -193,6 +696,143 @@ export function BrainPage() {
           )}
         </section>
       </div>
+        </>
+      )}
+
+      {importOpen && (
+        <div
+          className="ui-brain-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={zh ? '导入本地历史记忆' : 'Import local history'}
+        >
+          <div className="ui-panel ui-brain-modal">
+            <div className="ui-brain-modal-head">
+              <div>
+                <strong>{zh ? '从本地历史提炼共享大脑' : 'Distill local history into Team brain'}</strong>
+                <small>
+                  {scanningImport
+                    ? (zh ? '正在扫描本机 Claude Code / Codex / Gemini 记忆与会话…' : 'Scanning Claude Code / Codex / Gemini memories & sessions…')
+                    : (zh
+                        ? `已扫描数据源: ${scannedSources.join(', ') || '无'} · 发现 ${candidates.length} 条可导入条目`
+                        : `Scanned: ${scannedSources.join(', ') || 'none'} · ${candidates.length} candidates`)}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="ui-btn"
+                onClick={() => setImportOpen(false)}
+                aria-label={zh ? '关闭' : 'Close'}
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="ui-brain-modal-body">
+              {scanningImport ? (
+                <div className="ui-brain-modal-empty">
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>{zh ? '正在扫描本地历史记录…' : 'Scanning local histories…'}</span>
+                </div>
+              ) : candidates.length === 0 ? (
+                <div className="ui-brain-modal-empty">
+                  <span>
+                    {zh
+                      ? '未在 ~/.claude、~/.codex 或 ~/.gemini 下发现可导入的记忆或对话。'
+                      : 'No importable memory files or sessions found under ~/.claude, ~/.codex, or ~/.gemini.'}
+                  </span>
+                </div>
+              ) : (
+                <ul className="ui-brain-import-list">
+                  {candidates.map((candidate) => {
+                    const checked = selectedIds.has(candidate.id);
+                    const expanded = previewId === candidate.id;
+                    return (
+                      <li key={candidate.id} className="ui-brain-import-item">
+                        <div className="ui-brain-import-row">
+                          <label className="ui-brain-import-check">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCandidate(candidate.id)}
+                            />
+                            <span className="ui-brain-import-title">
+                              <strong>{candidate.title}</strong>
+                              <span className="ui-brain-pill">{SOURCE_LABELS[candidate.source]}</span>
+                              <span className="ui-brain-pill">
+                                {candidate.kind === 'memory_file' || candidate.kind === 'rule'
+                                  ? (zh ? '原生记忆' : 'Native')
+                                  : (zh ? '会话提炼' : 'Distilled')}
+                              </span>
+                              {candidate.already_in_brain && (
+                                <span className="ui-brain-pill ui-brain-pill-done">
+                                  <Check size={11} />
+                                  {zh ? '已在脑中' : 'In brain'}
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                          <div className="ui-brain-import-meta">
+                            <code>{candidate.target_path}</code>
+                            <span>{tokens(candidate.estimated_tokens)} tok</span>
+                            <button
+                              type="button"
+                              className="ui-link"
+                              onClick={() => setPreviewId(expanded ? null : candidate.id)}
+                            >
+                              {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                              {zh ? '预览' : 'Preview'}
+                            </button>
+                          </div>
+                        </div>
+                        {expanded && (
+                          <pre className="ui-brain-import-preview">{candidate.markdown_body}</pre>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div className="ui-brain-modal-foot">
+              <div className="ui-brain-import-summary">
+                <span>
+                  {zh
+                    ? `已选 ${selectedIds.size} 条 · 约 ${tokens(candidates.filter(c => selectedIds.has(c.id)).reduce((acc, c) => acc + c.estimated_tokens, 0))} tok`
+                    : `${selectedIds.size} selected · ~${tokens(candidates.filter(c => selectedIds.has(c.id)).reduce((acc, c) => acc + c.estimated_tokens, 0))} tok`}
+                </span>
+              </div>
+              <div className="ui-row-end">
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => setSelectedIds(new Set(candidates.map(c => c.id)))}
+                  disabled={candidates.length === 0 || scanningImport}
+                >
+                  {zh ? '全选' : 'Select all'}
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => setImportOpen(false)}
+                >
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-primary"
+                  disabled={selectedIds.size === 0 || applyingImport || scanningImport}
+                  onClick={() => void applySelectedImports()}
+                >
+                  {applyingImport ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  {zh ? '一键写入共享大脑' : 'Import selected'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

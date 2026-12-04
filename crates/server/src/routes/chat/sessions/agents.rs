@@ -19,6 +19,13 @@ pub struct UpdateChatSessionAgentRequest {
     #[serde(default)]
     #[ts(optional)]
     pub model: Option<MemberModelChoice>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "serde_with::rust::double_option"
+    )]
+    #[ts(optional, type = "MemberFailoverConfig | null")]
+    pub failover: Option<Option<db::models::member_execution_config::MemberFailoverConfig>>,
 }
 
 /// Empty or missing values mean the CLI's own default.
@@ -224,52 +231,65 @@ pub async fn update_session_agent(
         updated
     };
 
-    let updated = match payload.model {
-        None => updated,
-        Some(_) if existing.project_member_id.is_some() => {
+    let updated = if payload.model.is_some() || payload.failover.is_some() {
+        if existing.project_member_id.is_some() {
             return Err(ApiError::BadRequest(
-                "Project-linked members change their model through the project member API."
+                "Project-linked members change their model or failover through the project member API."
                     .to_string(),
             ));
         }
-        Some(choice) => {
+        let current = updated.execution_config.0.clone().normalized();
+        let mut next = if let Some(choice) = payload.model {
             let agent = db::models::chat_agent::ChatAgent::find_by_id(
                 &deployment.db().pool,
                 existing.agent_id,
             )
             .await?
             .ok_or_else(|| ApiError::BadRequest("Agent not found".to_string()))?;
-            let next = services::services::model_choice::config_with_choice(
+            services::services::model_choice::config_with_choice(
                 &agent,
-                &updated.execution_config.0,
+                &current,
                 choice.model_name,
                 choice.thinking_effort,
             )
-            .map_err(|err| ApiError::BadRequest(err.to_string()))?;
-            if next == updated.execution_config.0.clone().normalized() {
-                updated
-            } else {
-                // Clearing the CLI session makes the next run start fresh with
-                // the new model instead of resuming the old one.
-                match ChatSessionAgent::update_execution_config_for_next_run(
-                    &deployment.db().pool,
-                    updated.id,
-                    None,
-                    next,
-                )
-                .await
-                {
-                    Ok(row) => row,
-                    Err(sqlx::Error::RowNotFound) => {
-                        return Err(ApiError::Conflict(
-                            "This member is working. Change its model after the current run."
-                                .to_string(),
-                        ));
-                    }
-                    Err(err) => return Err(err.into()),
-                }
-            }
+            .map_err(|err| ApiError::BadRequest(err.to_string()))?
+        } else {
+            current.clone()
+        };
+        let model_changed = next.model_name != current.model_name
+            || next.thinking_effort != current.thinking_effort;
+        if let Some(failover) = payload.failover {
+            next.failover = failover.map(|f| f.normalized());
         }
+        let next = next.normalized();
+        if next == current {
+            updated
+        } else if model_changed {
+            // Clearing the CLI session makes the next run start fresh with
+            // the new model instead of resuming the old one.
+            match ChatSessionAgent::update_execution_config_for_next_run(
+                &deployment.db().pool,
+                updated.id,
+                None,
+                next,
+            )
+            .await
+            {
+                Ok(row) => row,
+                Err(sqlx::Error::RowNotFound) => {
+                    return Err(ApiError::Conflict(
+                        "This member is working. Change its model after the current run."
+                            .to_string(),
+                    ));
+                }
+                Err(err) => return Err(err.into()),
+            }
+        } else {
+            ChatSessionAgent::update_execution_config(&deployment.db().pool, updated.id, next)
+                .await?
+        }
+    } else {
+        updated
     };
 
     Ok(ResponseJson(ApiResponse::success(updated)))

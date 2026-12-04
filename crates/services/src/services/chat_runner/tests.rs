@@ -470,6 +470,7 @@ async fn setup_chat_runner_db() -> DBService {
                 WHERE session_id = OLD.session_id;
             END
             "#,
+        include_str!("../../../../db/migrations/20261204120000_add_quota_learning_state.sql"),
     ] {
         sqlx::query(statement)
             .execute(&pool)
@@ -684,6 +685,7 @@ async fn refreshes_workflow_member_config_and_freezes_each_run_snapshot() {
             .into_iter()
             .collect(),
         }),
+        failover: None,
     };
     let member = ProjectMember::create(
         &db.pool,
@@ -718,6 +720,7 @@ async fn refreshes_workflow_member_config_and_freezes_each_run_snapshot() {
                 model_variant: None,
                 acp: None,
                 mcp: None,
+                failover: None,
             },
         },
         Uuid::new_v4(),
@@ -958,6 +961,7 @@ async fn leaves_non_project_session_execution_config_unchanged_before_run() {
                 model_variant: None,
                 acp: None,
                 mcp: None,
+                failover: None,
             },
         },
         Uuid::new_v4(),
@@ -6503,4 +6507,94 @@ fn handoffs_are_held_only_when_the_user_spoke_during_the_run() {
         ChatRunner::user_messages_since(&busy, started, Some(answered.id)),
         1
     );
+}
+
+#[tokio::test]
+async fn quota_failover_learns_limit_and_picks_healthy_fallback_from_db() {
+    use db::models::{
+        member_execution_config::{FailoverMode, FailoverTarget, MemberFailoverConfig},
+        runtime_quota_state::RuntimeQuotaState,
+    };
+    use executors::{
+        executors::BaseCodingAgent,
+        logs::api_errors::{LimitSignalKind, classify_limit_signal},
+    };
+
+    let db = setup_migrated_chat_runner_db().await;
+    let now = Utc::now();
+
+    RuntimeQuotaState::record_success_usage(&db.pool, "KIMI_CODE", Some("kimi-k2"), 15_000, now)
+        .await
+        .expect("record baseline usage");
+
+    let signal = classify_limit_signal(None, "Kimi 额度已用完，30分钟后重置")
+        .expect("classify domestic limit signal");
+    assert_eq!(signal.kind, LimitSignalKind::WindowQuotaExhausted);
+    assert_eq!(signal.retry_after_secs, Some(1800));
+
+    RuntimeQuotaState::record_limit_hit(
+        &db.pool,
+        "KIMI_CODE",
+        Some("kimi-k2"),
+        signal.kind.as_str(),
+        signal.retry_after_secs,
+        Some(&signal.reason),
+        now,
+    )
+    .await
+    .expect("record limit hit");
+
+    let quotas = crate::services::quota::all_quotas_with_db(&db.pool).await;
+    let kimi_quota = quotas
+        .iter()
+        .find(|q| q.scope_key == "KIMI_CODE::kimi-k2")
+        .expect("learned + cooldown quota should be emitted");
+    assert_eq!(kimi_quota.source, crate::services::quota::QuotaSource::Learned);
+    assert!(kimi_quota.limit_reached);
+    assert!(kimi_quota.cooldown_until.is_some());
+
+    let failover_cfg = MemberFailoverConfig {
+        mode: FailoverMode::OnLimit,
+        preempt_threshold_percent: 90,
+        chain: vec![
+            FailoverTarget {
+                runner_type: BaseCodingAgent::KimiCode,
+                model_name: Some("kimi-k2".to_string()),
+                thinking_effort: None,
+            },
+            FailoverTarget {
+                runner_type: BaseCodingAgent::Codex,
+                model_name: Some("gpt-5.3-codex".to_string()),
+                thinking_effort: Some("high".to_string()),
+            },
+        ],
+    };
+
+    let picked = super::failover::pick_next_failover_target(
+        BaseCodingAgent::KimiCode,
+        Some("kimi-k2"),
+        &failover_cfg,
+        &quotas,
+        &["KIMI_CODE::kimi-k2".to_string()],
+        false,
+        now.timestamp(),
+    )
+    .expect("healthy fallback target selected");
+    assert_eq!(picked.runner_type, BaseCodingAgent::Codex);
+    assert_eq!(picked.model_name.as_deref(), Some("gpt-5.3-codex"));
+
+    let ov = super::failover::FailoverOverride {
+        runner_type: picked.runner_type,
+        model_name: picked.model_name.clone(),
+        thinking_effort: picked.thinking_effort.clone(),
+        attempt: 1,
+        tried_keys: vec!["KIMI_CODE::kimi-k2".to_string()],
+        reason: signal.reason,
+        original_message_id: Uuid::new_v4(),
+    };
+    let meta = serde_json::json!({ "quota_failover": ov });
+    let decoded: super::failover::FailoverOverride =
+        serde_json::from_value(meta["quota_failover"].clone()).expect("roundtrip override");
+    assert_eq!(decoded.runner_type, BaseCodingAgent::Codex);
+    assert_eq!(decoded.thinking_effort.as_deref(), Some("high"));
 }

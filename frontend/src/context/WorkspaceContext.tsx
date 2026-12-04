@@ -94,6 +94,7 @@ import {
   queuedUserMessagesByIdFromSnapshot,
   resolveProjectMainAgentId,
   resolveProjectMainAgentName,
+  setActiveNotificationSessionId,
   showInboxSystemNotification,
   themePreferenceFromConfig,
   userMessageClientId,
@@ -676,6 +677,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [removeInboxItemsFromList, scheduleInboxRefresh],
   );
+
+  useEffect(() => {
+    setActiveNotificationSessionId(activeSessionId);
+  }, [activeSessionId]);
 
   useEffect(() => {
     if (!activeSessionId) return;

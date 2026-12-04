@@ -44,6 +44,7 @@ pub mod project_work_item_execution_link;
 pub mod project_work_item_external_link;
 pub mod repo;
 pub mod repo_integration;
+pub mod runtime_quota_state;
 pub mod scratch;
 pub mod tag;
 pub mod workflow_agent_session;

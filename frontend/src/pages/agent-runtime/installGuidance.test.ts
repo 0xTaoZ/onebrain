@@ -51,6 +51,7 @@ const makeRunner = (
 
 const guidedRunners: BaseCodingAgent[] = [
   "AMP",
+  "ANTIGRAVITY",
   "CLAUDE_CODE",
   "CODEX",
   "COPILOT",

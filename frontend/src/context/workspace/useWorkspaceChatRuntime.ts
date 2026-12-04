@@ -653,8 +653,63 @@ export const useWorkspaceChatRuntime = (options: ChatRuntimeOptions) => {
 
     connect();
 
+    const triggerImmediateResync = () => {
+      dispatchChatDeliverySync({
+        type: 'mark_needs_resync',
+        sessionId: sid,
+        reason: 'session resumed after background or network change',
+      });
+      void refreshMessages();
+      void refreshMembers();
+      void refreshMemberQueues();
+      scheduleInboxRefresh();
+    };
+
+    const handleResume = () => {
+      if (disposed) return;
+      if (
+        !socket ||
+        socket.readyState === WebSocket.CLOSED ||
+        socket.readyState === WebSocket.CLOSING
+      ) {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        reconnectAttempt = 0;
+        connect();
+      } else if (socket.readyState === WebSocket.OPEN) {
+        triggerImmediateResync();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleResume();
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (
+        !socket ||
+        socket.readyState === WebSocket.CLOSED ||
+        socket.readyState === WebSocket.CLOSING
+      ) {
+        handleResume();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('online', handleResume);
+    window.addEventListener('focus', handleWindowFocus);
+
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('online', handleResume);
+      window.removeEventListener('focus', handleWindowFocus);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

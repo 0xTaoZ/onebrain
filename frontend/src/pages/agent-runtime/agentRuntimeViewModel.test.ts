@@ -246,6 +246,10 @@ check(
   getRunnerLabel("PI") === "Pi",
 );
 check(
+  "getRunnerLabel renders Antigravity",
+  getRunnerLabel("ANTIGRAVITY") === "Antigravity",
+);
+check(
   "getRunnerLabel renders Hermes",
   getRunnerLabel("HERMES") === "Hermes",
 );

@@ -400,10 +400,35 @@ impl DeepseekHarness {
         Ok(overlay_path)
     }
 
+    fn dsh_cli_available(&self) -> bool {
+        self.cmd.base_command_override.is_none()
+            && self.harness_path.is_none()
+            && self.acp_config_path.is_none()
+            && !self.checkout_is_ready()
+            && command_is_available("dsh", &CmdOverrides::default())
+    }
+
+    fn dsh_credentials_exist() -> bool {
+        let dsh_home = std::env::var_os("DSH_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".dsh")));
+        dsh_home
+            .map(|home| home.join(".credentials.yaml"))
+            .and_then(|path| fs::metadata(path).ok())
+            .is_some_and(|meta| meta.is_file() && meta.len() > 0)
+    }
+
     fn build_command_builder(&self) -> Result<CommandBuilder, ExecutorError> {
         self.validate_structured_options()?;
         if self.cmd.base_command_override.is_some() {
             return Ok(apply_overrides(CommandBuilder::new("node"), &self.cmd)?);
+        }
+        if self.dsh_cli_available() {
+            return Ok(apply_overrides(
+                CommandBuilder::new("dsh").extend_params(["--profile", "acp"]),
+                &self.cmd,
+            )?);
         }
 
         let checkout = self.checkout_path().ok_or_else(|| {
@@ -472,7 +497,7 @@ impl DeepseekHarness {
                 ..AcpClientServicePolicy::default()
             })
             .with_mcp_servers(Vec::new());
-        if self.cmd.base_command_override.is_some() {
+        if self.cmd.base_command_override.is_some() || self.dsh_cli_available() {
             let overrides = options.config_overrides.as_deref().unwrap_or_default();
             let has_model_override = overrides.iter().any(|selection| {
                 selection.category_snapshot.as_deref() == Some("model")
@@ -524,15 +549,22 @@ impl StandardCodingAgentExecutor for DeepseekHarness {
     fn interpret_acp_probe(&self, probe: &AcpCapabilityProbe) -> AcpProbeInterpretation {
         let mut interpretation = AcpProbeInterpretation::from_probe(probe);
         if interpretation.models.is_none() && self.cmd.base_command_override.is_none() {
-            match self
-                .load_composition()
-                .and_then(|(_, _, composition)| Self::composition_models(&composition))
-            {
-                Ok(models) => interpretation.models = Some(models),
-                Err(error) => tracing::warn!(
-                    error = %error,
-                    "failed to read DeepSeek Harness models from Cordis composition"
-                ),
+            if self.dsh_cli_available() {
+                let models = crate::model_catalog::deepseek_harness_local_model_ids();
+                if !models.is_empty() {
+                    interpretation.models = Some(models);
+                }
+            } else {
+                match self
+                    .load_composition()
+                    .and_then(|(_, _, composition)| Self::composition_models(&composition))
+                {
+                    Ok(models) => interpretation.models = Some(models),
+                    Err(error) => tracing::warn!(
+                        error = %error,
+                        "failed to read DeepSeek Harness models from Cordis composition"
+                    ),
+                }
             }
         }
         interpretation.model_fallback = AcpModelFallback::Disabled;
@@ -542,6 +574,7 @@ impl StandardCodingAgentExecutor for DeepseekHarness {
     fn is_authenticated(&self, env: &ExecutionEnv) -> bool {
         let env = env.clone().with_profile(&self.cmd);
         self.authentication_detected(&env, DEEPSEEK_AUTH_ENV_VARS, false)
+            || (self.dsh_cli_available() && Self::dsh_credentials_exist())
     }
 
     fn use_approvals(&mut self, approvals: Arc<dyn ExecutorApprovalService>) {
@@ -566,7 +599,7 @@ impl StandardCodingAgentExecutor for DeepseekHarness {
         let runtime_env = self.runtime_env(env, current_dir);
         // Installed/custom ACP agents advertise model options in session/new.
         // Keep the sessionless composition probe for legacy source checkouts.
-        if self.cmd.base_command_override.is_some() {
+        if self.cmd.base_command_override.is_some() || self.dsh_cli_available() {
             return Ok(Some(
                 super::acp::runtime::probe_acp_command(
                     self.build_command_builder()?.build_initial()?,
@@ -597,6 +630,10 @@ impl StandardCodingAgentExecutor for DeepseekHarness {
     ) -> Result<Option<Vec<String>>, ExecutorError> {
         if self.cmd.base_command_override.is_some() {
             return Ok(None);
+        }
+        if self.dsh_cli_available() {
+            let models = crate::model_catalog::deepseek_harness_local_model_ids();
+            return Ok((!models.is_empty()).then_some(models));
         }
         let (_, _, composition) = self.load_composition()?;
         Ok(Some(Self::composition_models(&composition)?))
@@ -683,9 +720,15 @@ impl StandardCodingAgentExecutor for DeepseekHarness {
     }
 
     fn get_availability_info(&self) -> AvailabilityInfo {
-        let command_available = command_is_available("node", &self.cmd);
-        if command_available
-            && (self.cmd.base_command_override.is_some() || self.checkout_is_ready())
+        if self.cmd.base_command_override.is_some() {
+            return if command_is_available("node", &self.cmd) {
+                AvailabilityInfo::InstallationFound
+            } else {
+                AvailabilityInfo::NotFound
+            };
+        }
+        if (self.checkout_is_ready() && command_is_available("node", &self.cmd))
+            || self.dsh_cli_available()
         {
             AvailabilityInfo::InstallationFound
         } else {

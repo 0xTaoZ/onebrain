@@ -652,6 +652,11 @@
       "DEFAULT": {
         "DEEPSEEK_HARNESS": {}
       }
+    },
+    "ANTIGRAVITY": {
+      "DEFAULT": {
+        "ANTIGRAVITY": {}
+      }
     }
   }
 }

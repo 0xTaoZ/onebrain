@@ -1,8 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, MessageSquarePlus, Send, Trash2 } from "lucide-react";
 import { ScrollArea } from "@/components/ScrollArea";
 import { useAppTranslation } from "@/hooks/useAppTranslation";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { projectSourceControlApi } from "@/lib/api";
+import { notifyChatInputPrefill } from "@/lib/chatInputPrefill";
+import {
+  clampRangeToHunk,
+  formatAnnotationLineLocation,
+  formatAnnotationsPrompt,
+  type DiffLineAnnotation,
+} from "@/lib/diffAnnotations";
 import { parseUnifiedDiff, alignSplitLines } from "@/lib/parseDiff";
 import type { DiffLine, DiffHunk, SplitRow } from "@/lib/parseDiff";
 import { openInSystemFileManager } from "@/lib/systemFileManager";
@@ -76,21 +84,89 @@ const getDiffSignColor = (lineType: DiffLine["type"]) => {
   return "var(--ink-tertiary)";
 };
 
+interface DraftRange {
+  hunkIndex: number;
+  side: "old" | "new";
+  anchorLine: number;
+  startLine: number;
+  endLine: number;
+  snippet: string;
+}
+
+const lineTargetForUnified = (
+  line: DiffLine,
+): { side: "old" | "new"; lineNo: number } | null => {
+  if (line.type === "deletion" && line.oldLineNo !== undefined) {
+    return { side: "old", lineNo: line.oldLineNo };
+  }
+  if (line.newLineNo !== undefined) {
+    return { side: "new", lineNo: line.newLineNo };
+  }
+  if (line.oldLineNo !== undefined) {
+    return { side: "old", lineNo: line.oldLineNo };
+  }
+  return null;
+};
+
+const isLineSelectedInDraft = (
+  draft: DraftRange | null,
+  hunkIndex: number,
+  side: "old" | "new" | undefined,
+  lineNo: number | undefined,
+): boolean => {
+  if (!draft || !side || lineNo === undefined || draft.hunkIndex !== hunkIndex) {
+    return false;
+  }
+  return (
+    draft.side === side && lineNo >= draft.startLine && lineNo <= draft.endLine
+  );
+};
+
 const DiffLineRow: React.FC<{
   line: DiffLine;
-}> = ({ line }) => {
+  hunkIndex: number;
+  selected: boolean;
+  onStartAnnotation: (
+    hunkIndex: number,
+    side: "old" | "new",
+    lineNo: number,
+    shiftKey: boolean,
+  ) => void;
+}> = ({ line, hunkIndex, selected, onStartAnnotation }) => {
   const prefix =
     line.type === "addition" ? "+" : line.type === "deletion" ? "-" : " ";
+  const target = lineTargetForUnified(line);
+  const style = selected
+    ? {
+        ...getDiffLineStyle(line.type),
+        boxShadow: "inset 0 0 0 1px var(--primary)",
+      }
+    : getDiffLineStyle(line.type);
 
   return (
     <div
-      className="flex border-l-2 font-mono text-[13px] leading-[1.5]"
-      style={getDiffLineStyle(line.type)}
+      className="group/diffline flex border-l-2 font-mono text-[13px] leading-[1.5]"
+      style={style}
     >
-      <span className="w-12 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
+      <span className="w-6 shrink-0 flex items-center justify-center">
+        {target && (
+          <button
+            type="button"
+            onClick={(e) =>
+              onStartAnnotation(hunkIndex, target.side, target.lineNo, e.shiftKey)
+            }
+            title="Add line comment (Shift+click for range)"
+            aria-label="Add line comment"
+            className="opacity-0 group-hover/diffline:opacity-100 focus:opacity-100 h-4 w-4 rounded flex items-center justify-center bg-[var(--primary)] text-white text-[11px] leading-none transition-opacity"
+          >
+            +
+          </button>
+        )}
+      </span>
+      <span className="w-10 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
         {line.oldLineNo ?? ""}
       </span>
-      <span className="w-12 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
+      <span className="w-10 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
         {line.newLineNo ?? ""}
       </span>
       <span
@@ -108,12 +184,21 @@ const DiffLineRow: React.FC<{
 
 const SplitLineRow: React.FC<{
   row: SplitRow;
-}> = ({ row }) => {
+  hunkIndex: number;
+  draft: DraftRange | null;
+  onStartAnnotation: (
+    hunkIndex: number,
+    side: "old" | "new",
+    lineNo: number,
+    shiftKey: boolean,
+  ) => void;
+}> = ({ row, hunkIndex, draft, onStartAnnotation }) => {
   const renderSide = (line: DiffLine | null, side: "left" | "right") => {
     if (!line) {
       return (
         <div className="flex-1 flex border-l-2 border-transparent font-mono text-[13px] leading-[1.5] min-w-0">
-          <span className="w-12 text-right pr-2 text-[12px] select-none shrink-0" />
+          <span className="w-6 shrink-0" />
+          <span className="w-10 text-right pr-2 text-[12px] select-none shrink-0" />
           <span className="w-4 shrink-0 select-none" />
           <span className="flex-1 px-2 whitespace-pre-wrap break-words" />
         </div>
@@ -122,14 +207,37 @@ const SplitLineRow: React.FC<{
 
     const prefix =
       line.type === "addition" ? "+" : line.type === "deletion" ? "-" : " ";
+    const targetSide: "old" | "new" = side === "left" ? "old" : "new";
     const lineNo = side === "left" ? line.oldLineNo : line.newLineNo;
+    const selected = isLineSelectedInDraft(draft, hunkIndex, targetSide, lineNo);
+    const style = selected
+      ? {
+          ...getDiffLineStyle(line.type),
+          boxShadow: "inset 0 0 0 1px var(--primary)",
+        }
+      : getDiffLineStyle(line.type);
 
     return (
       <div
-        className="flex-1 flex border-l-2 font-mono text-[13px] leading-[1.5] min-w-0"
-        style={getDiffLineStyle(line.type)}
+        className="group/diffline flex-1 flex border-l-2 font-mono text-[13px] leading-[1.5] min-w-0"
+        style={style}
       >
-        <span className="w-12 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
+        <span className="w-6 shrink-0 flex items-center justify-center">
+          {lineNo !== undefined && (
+            <button
+              type="button"
+              onClick={(e) =>
+                onStartAnnotation(hunkIndex, targetSide, lineNo, e.shiftKey)
+              }
+              title="Add line comment (Shift+click for range)"
+              aria-label="Add line comment"
+              className="opacity-0 group-hover/diffline:opacity-100 focus:opacity-100 h-4 w-4 rounded flex items-center justify-center bg-[var(--primary)] text-white text-[11px] leading-none transition-opacity"
+            >
+              +
+            </button>
+          )}
+        </span>
+        <span className="w-10 text-right pr-2 text-[12px] text-[var(--ink-tertiary)] select-none shrink-0">
           {lineNo ?? ""}
         </span>
         <span
@@ -157,6 +265,114 @@ const SplitLineRow: React.FC<{
   );
 };
 
+const DiffInlineAnnotationsBlock: React.FC<{
+  zh: boolean;
+  effectiveFilePath: string;
+  saved: DiffLineAnnotation[];
+  draftRange: DraftRange | null;
+  draftComment: string;
+  showComposer: boolean;
+  onRemoveAnnotation: (id: string) => void;
+  onChangeComment: (value: string) => void;
+  onCancelDraft: () => void;
+  onSaveDraft: () => void;
+}> = ({
+  zh,
+  effectiveFilePath,
+  saved,
+  draftRange,
+  draftComment,
+  showComposer,
+  onRemoveAnnotation,
+  onChangeComment,
+  onCancelDraft,
+  onSaveDraft,
+}) => (
+  <>
+    {saved.map((ann) => (
+      <div
+        key={ann.id}
+        className="mx-3 my-1.5 flex items-start justify-between gap-2 rounded-md border border-[var(--hairline)] bg-[var(--surface-1)] px-3 py-2 text-[12px]"
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--primary)]">
+            <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+            <span>{formatAnnotationLineLocation(ann)}</span>
+          </div>
+          <div className="whitespace-pre-wrap break-words text-[var(--ink)]">
+            {ann.comment}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onRemoveAnnotation(ann.id)}
+          aria-label="Remove comment"
+          className="shrink-0 rounded p-1 text-[var(--ink-tertiary)] hover:bg-[var(--surface-2)] hover:text-rose-500"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    ))}
+    {showComposer && draftRange && (
+      <div className="mx-3 my-2 rounded-md border border-[var(--primary)] bg-[var(--surface-1)] p-3 space-y-2">
+        <div className="flex items-center justify-between text-[11px] font-mono text-[var(--ink-muted)]">
+          <span>
+            {formatAnnotationLineLocation({
+              filePath: effectiveFilePath || "diff",
+              side: draftRange.side,
+              startLine: draftRange.startLine,
+              endLine: draftRange.endLine,
+            })}
+          </span>
+          <span>
+            {zh
+              ? "Shift+点击其他行可扩展区间"
+              : "Shift+click another line to extend range"}
+          </span>
+        </div>
+        <textarea
+          autoFocus
+          rows={2}
+          value={draftComment}
+          onChange={(e) => onChangeComment(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              onSaveDraft();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancelDraft();
+            }
+          }}
+          placeholder={
+            zh
+              ? "输入批注内容（Cmd/Ctrl+Enter 保存）…"
+              : "Add review note (Cmd/Ctrl+Enter to save)…"
+          }
+          className="w-full rounded border border-[var(--hairline)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] text-[var(--ink)] focus:border-[var(--primary)] focus:outline-none"
+        />
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancelDraft}
+            className="rounded px-2.5 py-1 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface-2)]"
+          >
+            {zh ? "取消" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            disabled={!draftComment.trim()}
+            onClick={onSaveDraft}
+            className="rounded bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-white disabled:opacity-50"
+          >
+            {zh ? "添加批注" : "Add note"}
+          </button>
+        </div>
+      </div>
+    )}
+  </>
+);
+
 export const DiffViewTab: React.FC<DiffViewTabProps> = ({
   sessionId,
   filePath,
@@ -166,6 +382,8 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
   sourceControlRef,
 }) => {
   const { t } = useAppTranslation();
+  const { locale, members, activeSessionId, showToast } = useWorkspace();
+  const zh = locale === "zh";
   const [diffMode, setDiffMode] = useState<"unified" | "split">("unified");
   const [sourceDiff, setSourceDiff] = useState<SourceControlDiffResponse | null>(
     null,
@@ -175,6 +393,10 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
   const [openExplorerError, setOpenExplorerError] = useState<string | null>(
     null,
   );
+  const [annotations, setAnnotations] = useState<DiffLineAnnotation[]>([]);
+  const [draftRange, setDraftRange] = useState<DraftRange | null>(null);
+  const [draftComment, setDraftComment] = useState("");
+  const [selectedAgentHandle, setSelectedAgentHandle] = useState("");
   const sourceProjectId = sourceControlRef?.projectId;
   const sourceSessionId = sourceControlRef?.sessionId;
   const sourceFilePath = sourceControlRef?.filePath;
@@ -225,12 +447,102 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
 
   useEffect(() => {
     setOpenExplorerError(null);
+    setAnnotations([]);
+    setDraftRange(null);
+    setDraftComment("");
   }, [effectiveFilePath]);
 
   const hunks = useMemo(
     () => parseUnifiedDiff(effectiveUnifiedDiff),
     [effectiveUnifiedDiff],
   );
+
+  const handleStartAnnotation = useCallback(
+    (
+      hunkIndex: number,
+      side: "old" | "new",
+      lineNo: number,
+      shiftKey: boolean,
+    ) => {
+      const hunk = hunks[hunkIndex];
+      if (!hunk) return;
+      if (
+        shiftKey &&
+        draftRange &&
+        draftRange.hunkIndex === hunkIndex &&
+        draftRange.side === side
+      ) {
+        const clamped = clampRangeToHunk(
+          hunk,
+          side,
+          draftRange.anchorLine,
+          lineNo,
+        );
+        setDraftRange({
+          hunkIndex,
+          side,
+          anchorLine: draftRange.anchorLine,
+          ...clamped,
+        });
+        return;
+      }
+      const single = clampRangeToHunk(hunk, side, lineNo, lineNo);
+      setDraftRange({
+        hunkIndex,
+        side,
+        anchorLine: lineNo,
+        ...single,
+      });
+    },
+    [draftRange, hunks],
+  );
+
+  const handleSaveDraft = useCallback(() => {
+    if (!draftRange || !draftComment.trim()) return;
+    const nextAnnotation: DiffLineAnnotation = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      filePath: effectiveFilePath || "diff",
+      side: draftRange.side,
+      startLine: draftRange.startLine,
+      endLine: draftRange.endLine,
+      snippet: draftRange.snippet,
+      comment: draftComment.trim(),
+    };
+    setAnnotations((prev) => [...prev, nextAnnotation]);
+    setDraftRange(null);
+    setDraftComment("");
+  }, [draftComment, draftRange, effectiveFilePath]);
+
+  const handleSendAnnotationsToAgent = useCallback(() => {
+    if (annotations.length === 0) return;
+    const targetSessionId = sessionId ?? sourceSessionId ?? activeSessionId;
+    if (!targetSessionId) {
+      showToast(zh ? "请先选择一个群聊会话" : "Open a chat session first");
+      return;
+    }
+    const prompt = formatAnnotationsPrompt(annotations, selectedAgentHandle);
+    window.dispatchEvent(
+      new CustomEvent("openteams:navigate-session", {
+        detail: targetSessionId,
+      }),
+    );
+    window.setTimeout(() => {
+      notifyChatInputPrefill({
+        sessionId: targetSessionId,
+        text: prompt,
+        mode: "free",
+      });
+    }, 120);
+    setAnnotations([]);
+  }, [
+    activeSessionId,
+    annotations,
+    selectedAgentHandle,
+    sessionId,
+    showToast,
+    sourceSessionId,
+    zh,
+  ]);
 
   const stats = useMemo(
     () =>
@@ -441,8 +753,9 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
             >
               {diffMode === "unified" ? (
                 <>
-                  <span className="w-12 shrink-0" />
-                  <span className="w-12 shrink-0" />
+                  <span className="w-6 shrink-0" />
+                  <span className="w-10 shrink-0" />
+                  <span className="w-10 shrink-0" />
                   <span className="w-4 shrink-0" />
                   <span className="flex-1 px-2 whitespace-pre-wrap break-words">
                     {hunk.header}
@@ -450,7 +763,8 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
                 </>
               ) : (
                 <>
-                  <span className="w-12 shrink-0" />
+                  <span className="w-6 shrink-0" />
+                  <span className="w-10 shrink-0" />
                   <span className="w-4 shrink-0" />
                   <span className="flex-1 px-2 whitespace-pre-wrap break-words">
                     {hunk.header}
@@ -459,7 +773,8 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
                     className="w-px shrink-0"
                     style={{ backgroundColor: DIFF_VIEW_COLORS.separator }}
                   />
-                  <span className="w-12 shrink-0" />
+                  <span className="w-6 shrink-0" />
+                  <span className="w-10 shrink-0" />
                   <span className="w-4 shrink-0" />
                   <span className="flex-1 px-2 whitespace-pre-wrap break-words">
                     {hunk.header}
@@ -468,15 +783,160 @@ export const DiffViewTab: React.FC<DiffViewTabProps> = ({
               )}
             </div>
             {diffMode === "unified"
-              ? hunk.lines.map((line, lineIndex) => (
-                  <DiffLineRow key={`${hunkIndex}-${lineIndex}`} line={line} />
-                ))
-              : alignSplitLines(hunk.lines).map((row, rowIndex) => (
-                  <SplitLineRow key={`${hunkIndex}-${rowIndex}`} row={row} />
-                ))}
+              ? hunk.lines.map((line, lineIndex) => {
+                  const target = lineTargetForUnified(line);
+                  const selected = isLineSelectedInDraft(
+                    draftRange,
+                    hunkIndex,
+                    target?.side,
+                    target?.lineNo,
+                  );
+                  const showComposerHere =
+                    Boolean(draftRange) &&
+                    draftRange?.hunkIndex === hunkIndex &&
+                    target?.side === draftRange?.side &&
+                    target?.lineNo === draftRange?.endLine;
+                  const matchingSaved = annotations.filter(
+                    (ann) =>
+                      target &&
+                      ann.side === target.side &&
+                      ann.endLine === target.lineNo,
+                  );
+                  return (
+                    <React.Fragment key={`${hunkIndex}-${lineIndex}`}>
+                      <DiffLineRow
+                        line={line}
+                        hunkIndex={hunkIndex}
+                        selected={selected}
+                        onStartAnnotation={handleStartAnnotation}
+                      />
+                      <DiffInlineAnnotationsBlock
+                        zh={zh}
+                        effectiveFilePath={effectiveFilePath}
+                        saved={matchingSaved}
+                        draftRange={draftRange}
+                        draftComment={draftComment}
+                        showComposer={showComposerHere}
+                        onRemoveAnnotation={(id) =>
+                          setAnnotations((prev) =>
+                            prev.filter((item) => item.id !== id),
+                          )
+                        }
+                        onChangeComment={setDraftComment}
+                        onCancelDraft={() => {
+                          setDraftRange(null);
+                          setDraftComment("");
+                        }}
+                        onSaveDraft={handleSaveDraft}
+                      />
+                    </React.Fragment>
+                  );
+                })
+              : alignSplitLines(hunk.lines).map((row, rowIndex) => {
+                  const leftLineNo = row.left?.oldLineNo;
+                  const rightLineNo = row.right?.newLineNo;
+                  const showComposerHere =
+                    Boolean(draftRange) &&
+                    draftRange?.hunkIndex === hunkIndex &&
+                    ((draftRange?.side === "old" &&
+                      leftLineNo === draftRange.endLine) ||
+                      (draftRange?.side === "new" &&
+                        rightLineNo === draftRange.endLine));
+                  const matchingSaved = annotations.filter(
+                    (ann) =>
+                      (ann.side === "old" &&
+                        leftLineNo !== undefined &&
+                        ann.endLine === leftLineNo) ||
+                      (ann.side === "new" &&
+                        rightLineNo !== undefined &&
+                        ann.endLine === rightLineNo),
+                  );
+                  return (
+                    <React.Fragment key={`${hunkIndex}-${rowIndex}`}>
+                      <SplitLineRow
+                        row={row}
+                        hunkIndex={hunkIndex}
+                        draft={draftRange}
+                        onStartAnnotation={handleStartAnnotation}
+                      />
+                      <DiffInlineAnnotationsBlock
+                        zh={zh}
+                        effectiveFilePath={effectiveFilePath}
+                        saved={matchingSaved}
+                        draftRange={draftRange}
+                        draftComment={draftComment}
+                        showComposer={showComposerHere}
+                        onRemoveAnnotation={(id) =>
+                          setAnnotations((prev) =>
+                            prev.filter((item) => item.id !== id),
+                          )
+                        }
+                        onChangeComment={setDraftComment}
+                        onCancelDraft={() => {
+                          setDraftRange(null);
+                          setDraftComment("");
+                        }}
+                        onSaveDraft={handleSaveDraft}
+                      />
+                    </React.Fragment>
+                  );
+                })}
           </React.Fragment>
         ))}
       </ScrollArea>
+
+      {annotations.length > 0 && (
+        <div
+          className="diff-annotation-bar shrink-0 flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2"
+          style={{
+            backgroundColor: DIFF_VIEW_COLORS.surface,
+            borderColor: DIFF_VIEW_COLORS.separator,
+          }}
+        >
+          <span className="text-[12px] font-medium text-[var(--ink)]">
+            {zh
+              ? `已记录 ${annotations.length} 条行级批注`
+              : `${annotations.length} line annotation${annotations.length > 1 ? "s" : ""}`}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {members.length > 0 && (
+              <select
+                value={selectedAgentHandle}
+                onChange={(e) => setSelectedAgentHandle(e.target.value)}
+                aria-label={zh ? "指定接收批注的 Agent" : "Target agent"}
+                className="h-8 rounded border border-[var(--hairline)] bg-[var(--surface-1)] px-2 text-[12px] text-[var(--ink)]"
+              >
+                <option value="">
+                  {zh ? "默认路由 (@不指定)" : "Auto-route (@any)"}
+                </option>
+                {members.map((member) => {
+                  const handle = member.name.replace(/^@/, "");
+                  return (
+                    <option key={member.id} value={handle}>
+                      @{handle}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setAnnotations([])}
+              className="rounded border border-[var(--hairline)] px-2.5 py-1 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface-1)]"
+            >
+              {zh ? "清空" : "Clear"}
+            </button>
+            <button
+              type="button"
+              onClick={handleSendAnnotationsToAgent}
+              className="inline-flex items-center gap-1.5 rounded bg-[var(--primary)] px-3 py-1 text-[12px] font-medium text-white hover:opacity-95"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {zh ? "发给 Agent 修改" : "Send to agent"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

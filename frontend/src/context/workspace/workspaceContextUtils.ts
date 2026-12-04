@@ -320,6 +320,44 @@ export const browserNotificationApi = (): typeof Notification | null => {
   return window.Notification;
 };
 
+let activeNotificationSessionId: string | null = null;
+
+export const setActiveNotificationSessionId = (
+  sessionId: string | null,
+): void => {
+  activeNotificationSessionId = sessionId;
+};
+
+const focusDesktopWindowIfAvailable = (): void => {
+  if (typeof window === 'undefined') return;
+  const appWindow = (
+    window as Window & {
+      __TAURI__?: {
+        window?: {
+          appWindow?: {
+            unminimize?: () => Promise<void>;
+            show?: () => Promise<void>;
+            setFocus?: () => Promise<void>;
+          };
+        };
+      };
+    }
+  ).__TAURI__?.window?.appWindow;
+  if (!appWindow) return;
+  void appWindow.unminimize?.().catch(() => undefined);
+  void appWindow.show?.().catch(() => undefined);
+  void appWindow.setFocus?.().catch(() => undefined);
+};
+
+const isFocusedOnSession = (sessionId?: string | null): boolean => {
+  if (typeof document === 'undefined') return false;
+  if (document.visibilityState !== 'visible') return false;
+  const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+  if (!focused) return false;
+  if (!sessionId) return true;
+  return sessionId === activeNotificationSessionId;
+};
+
 export const showInboxSystemNotification = (
   config: Config | null,
   newItems: InboxItem[],
@@ -334,9 +372,14 @@ export const showInboxSystemNotification = (
     return;
   }
 
-  newItems.forEach((item) => {
+  const actionableItems = newItems.filter(
+    (item) => !isFocusedOnSession(item.session_id),
+  );
+  if (actionableItems.length === 0) return;
+
+  actionableItems.forEach((item) => {
     const notification = new BrowserNotification(
-      item.title || 'OpenTeams notification',
+      item.title || 'OneBrain notification',
       {
         body: item.body?.trim() || undefined,
         tag: `openteams-inbox-${item.id}`,
@@ -344,7 +387,15 @@ export const showInboxSystemNotification = (
       },
     );
     notification.onclick = () => {
+      focusDesktopWindowIfAvailable();
       window.focus();
+      if (item.session_id) {
+        window.dispatchEvent(
+          new CustomEvent('openteams:navigate-session', {
+            detail: item.session_id,
+          }),
+        );
+      }
       notification.close();
     };
   });

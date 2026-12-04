@@ -1020,6 +1020,7 @@ export interface MemberExecutionConfig {
   thinking_effort?: string | null;
   model_variant?: string | null;
   acp?: AcpExecutionOptions | null;
+  failover?: import('../../shared/types').MemberFailoverConfig | null;
 }
 
 export interface BackendChatSessionAgent {

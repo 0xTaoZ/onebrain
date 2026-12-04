@@ -38,7 +38,7 @@ export type UpdateProjectMember = { member_type: ProjectMemberType | null, user_
 
 export type MemberMcpConfig = { mcpServers: Record<string, unknown>, };
 
-export type MemberExecutionConfig = { runner_type?: BaseCodingAgent | null, model_name?: string | null, thinking_effort?: string | null, model_variant?: string | null, acp?: AcpExecutionOptions | null, mcp?: MemberMcpConfig | null, };
+export type MemberExecutionConfig = { runner_type?: BaseCodingAgent | null, model_name?: string | null, thinking_effort?: string | null, model_variant?: string | null, acp?: AcpExecutionOptions | null, mcp?: MemberMcpConfig | null, failover?: MemberFailoverConfig | null, };
 
 export type ProjectPath = { id: string, project_id: string, path: string, label: string | null, kind: ProjectPathKind, is_default: boolean, created_at: Date, updated_at: Date, };
 
@@ -797,7 +797,7 @@ export type UpdateChatSessionAgentRequest = { member_name?: string, workspace_pa
 /**
  * Model and thinking effort for this member, used from its next run on.
  */
-model?: MemberModelChoice, };
+model?: MemberModelChoice, failover?: MemberFailoverConfig | null, };
 
 export type MemberModelChoice = { model_name: string | null, thinking_effort: string | null, };
 
@@ -841,7 +841,9 @@ export type BrainFile = { path: string, bytes: number, tokens: number,
 /**
  * Read by every agent at the start of a conversation.
  */
-always_read: boolean, last_author: string | null, last_changed: string | null, };
+always_read: boolean, last_author: string | null, last_changed: string | null, stale: boolean, source_label: string | null, };
+
+export type QuotaSource = "exact_local" | "exact_api" | "learned" | "observed_cooldown";
 
 export type QuotaWindow = { used_percent: number, window_minutes: number,
 /**
@@ -849,11 +851,21 @@ export type QuotaWindow = { used_percent: number, window_minutes: number,
  */
 resets_at: number | null, };
 
-export type RuntimeQuota = { runner: string, plan: string | null, primary: QuotaWindow | null, secondary: QuotaWindow | null, limit_reached: boolean,
+export type RuntimeQuota = { scope_key: string, runner: string, model_name: string | null, source: QuotaSource, plan: string | null, primary: QuotaWindow | null, secondary: QuotaWindow | null, limit_reached: boolean, learned_samples: number,
 /**
- * When the CLI recorded these numbers (its last turn).
+ * Unix seconds until cooldown expires, if currently circuit-broken.
+ */
+cooldown_until: number | null, last_hit_kind: string | null, severity_percent: number,
+/**
+ * When the CLI recorded these numbers (its last turn or API probe).
  */
 observed_at: string | null, };
+
+export type FailoverMode = "manual" | "on_limit" | "preemptive";
+
+export type FailoverTarget = { runner_type: BaseCodingAgent, model_name?: string | null, thinking_effort?: string | null, };
+
+export type MemberFailoverConfig = { mode: FailoverMode, preempt_threshold_percent: number, chain: Array<FailoverTarget>, };
 
 export type ModelChoice = { id: string, label: string,
 /**
@@ -890,6 +902,42 @@ export type BrainOverview = { dir: string, tracked: boolean, files: Array<BrainF
 always_read_tokens: number, total_tokens: number, recent: Array<BrainChange>, };
 
 export type BrainSearchHit = { path: string, line: number, text: string, };
+
+export type BrainImportSource = "claude_code" | "codex" | "gemini";
+
+export type BrainImportKind = "memory_file" | "project" | "rule" | "decision";
+
+export type BrainImportCandidate = { id: string, source: BrainImportSource, kind: BrainImportKind, project_name: string, target_path: string, title: string, summary: string, markdown_body: string, source_path: string, updated_at: string, estimated_tokens: number, already_in_brain: boolean, };
+
+export type BrainImportItem = { target_path: string, title: string, summary: string, markdown_body: string, source: BrainImportSource, };
+
+export type BrainImportScanResponse = { candidates: Array<BrainImportCandidate>, scanned_sources: Array<string>, };
+
+export type BrainImportApplyRequest = { items: Array<BrainImportItem>, };
+
+export type BrainImportApplyResponse = { imported_paths: Array<string>, skipped_paths: Array<string>, };
+
+export type AdoptDecisionRequest = { title: string, winner_agent: string, winner_model: string | null, question: string, answer: string, alternatives: Array<string>, };
+
+export type AdoptDecisionResponse = { path: string, summary: string, };
+
+export type BrainRecallContextTurn = { role: string, text: string, line: number, };
+
+export type BrainRecallHit = { id: number, agent: string, session: string, cwd: string, domain: string, ts: string, role: string, path: string, line: number, text: string, score: number, redactions: number, before: BrainRecallContextTurn | null, after: BrainRecallContextTurn | null, };
+
+export type BrainRecallSearchResponse = { query: string, notice: string, query_ms: number, total_tokens: number, hits: Array<BrainRecallHit>, };
+
+export type BrainRecallStats = { db_path: string, db_size_bytes: number, total_sessions: number, total_messages: number, total_files: number, total_redactions: number, forgotten_count: number, agents: Array<string>, domains: Array<string>, };
+
+export type BrainRecallIngestResponse = { files_scanned: number, files_updated: number, messages_added: number, redactions: number, duration_ms: number, };
+
+export type BrainRecallForgetRequest = { session_id: string, };
+
+export type BrainRecallForgetResponse = { session_id: string, deleted_messages: number, };
+
+export type BrainRecallPromoteRequest = { title: string, category: string, content: string, source_ref: string, agent: string, };
+
+export type BrainRecallPromoteResponse = { path: string, summary: string, };
 
 export type ChatSchedule = { id: string, session_id: string, title: string, prompt: string, kind: ChatScheduleKind, cron_expr: string | null, every_seconds: number | null, run_at: string | null, misfire: ChatScheduleMisfire, enabled: boolean, next_run_at: string | null, last_run_at: string | null, last_status: ChatScheduleRunStatus | null, last_message_id: string | null, created_at: string, };
 
@@ -1380,9 +1428,9 @@ export type ScriptRequest = { script: string, language: ScriptRequestLanguage, c
 
 export type ScriptRequestLanguage = "Bash";
 
-export enum BaseCodingAgent { CLAUDE_CODE = "CLAUDE_CODE", AMP = "AMP", GEMINI = "GEMINI", CODEX = "CODEX", OPENCODE = "OPENCODE", CURSOR_AGENT = "CURSOR_AGENT", QWEN_CODE = "QWEN_CODE", COPILOT = "COPILOT", DROID = "DROID", KIMI_CODE = "KIMI_CODE", QODER_CLI = "QODER_CLI", PI = "PI", HERMES = "HERMES", KIRO_CLI = "KIRO_CLI", DEEPSEEK_HARNESS = "DEEPSEEK_HARNESS" }
+export enum BaseCodingAgent { CLAUDE_CODE = "CLAUDE_CODE", AMP = "AMP", GEMINI = "GEMINI", CODEX = "CODEX", OPENCODE = "OPENCODE", CURSOR_AGENT = "CURSOR_AGENT", QWEN_CODE = "QWEN_CODE", COPILOT = "COPILOT", DROID = "DROID", KIMI_CODE = "KIMI_CODE", QODER_CLI = "QODER_CLI", PI = "PI", HERMES = "HERMES", KIRO_CLI = "KIRO_CLI", DEEPSEEK_HARNESS = "DEEPSEEK_HARNESS", ANTIGRAVITY = "ANTIGRAVITY" }
 
-export type CodingAgent = { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness };
+export type CodingAgent = { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness } | { "ANTIGRAVITY": Antigravity };
 
 export type SlashCommandDescription = {
 /**
@@ -1412,7 +1460,7 @@ executor: BaseCodingAgent,
  */
 variant: string | null, };
 
-export type ExecutorConfig = { [key in string]?: { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness } };
+export type ExecutorConfig = { [key in string]?: { "CLAUDE_CODE": ClaudeCode } | { "AMP": Amp } | { "GEMINI": Gemini } | { "CODEX": Codex } | { "OPENCODE": Opencode } | { "CURSOR_AGENT": CursorAgent } | { "QWEN_CODE": QwenCode } | { "COPILOT": Copilot } | { "DROID": Droid } | { "KIMI_CODE": KimiCode } | { "QODER_CLI": QoderCli } | { "PI": Pi } | { "HERMES": Hermes } | { "KIRO_CLI": KiroCli } | { "DEEPSEEK_HARNESS": DeepseekHarness } | { "ANTIGRAVITY": Antigravity } };
 
 export type ExecutorConfigs = { executors: { [key in BaseCodingAgent]?: ExecutorConfig }, };
 
@@ -1465,6 +1513,8 @@ export type Hermes = { append_prompt: AppendPrompt, model?: string | null, acp?:
 export type KiroCli = { append_prompt: AppendPrompt, model?: string | null, acp?: AcpExecutionOptions | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
 
 export type DeepseekHarness = { append_prompt: AppendPrompt, model?: string | null, harness_path?: string | null, acp_config_path?: string | null, acp?: AcpExecutionOptions | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
+
+export type Antigravity = { append_prompt: AppendPrompt, model?: string | null, thinking_effort?: string | null, acp?: AcpExecutionOptions | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
 
 export type Autonomy = "normal" | "low" | "medium" | "high" | "skip-permissions-unsafe";
 

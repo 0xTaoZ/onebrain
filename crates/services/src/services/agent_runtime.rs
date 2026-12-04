@@ -683,7 +683,8 @@ pub async fn runtime_diagnostics(
                 | CodingAgent::KimiCode(_)
                 | CodingAgent::QoderCli(_)
                 | CodingAgent::Hermes(_)
-                | CodingAgent::KiroCli(_) => "native",
+                | CodingAgent::KiroCli(_)
+                | CodingAgent::Antigravity(_) => "native",
                 CodingAgent::Pi(_) => "npx",
                 _ => "default",
             }
@@ -1073,6 +1074,7 @@ fn version_command_base(executor: &CodingAgent) -> Option<String> {
         CodingAgent::KimiCode(_) => "kimi".to_string(),
         CodingAgent::QoderCli(_) => "qodercli".to_string(),
         CodingAgent::Hermes(_) => "hermes".to_string(),
+        CodingAgent::Antigravity(_) => "agy".to_string(),
         CodingAgent::KiroCli(_) | CodingAgent::DeepseekHarness(_) => return None,
         CodingAgent::Pi(_) => Pi::version_command(),
         #[cfg(feature = "qa-mode")]
@@ -1099,6 +1101,7 @@ fn cmd_overrides_for_executor(executor: &CodingAgent) -> Option<&CmdOverrides> {
         CodingAgent::Hermes(config) => Some(&config.cmd),
         CodingAgent::KiroCli(config) => Some(&config.cmd),
         CodingAgent::DeepseekHarness(config) => Some(&config.cmd),
+        CodingAgent::Antigravity(config) => Some(&config.cmd),
         #[cfg(feature = "qa-mode")]
         CodingAgent::QaMock(_) => None,
         #[cfg(feature = "qa-mode")]
@@ -1707,6 +1710,9 @@ fn reasoning_capability_for_runner(
         BaseCodingAgent::KimiCode => Some(AgentRuntimeReasoningCapability::Effort {
             options: strings(["low", "high", "max"]),
         }),
+        BaseCodingAgent::Antigravity => Some(AgentRuntimeReasoningCapability::Effort {
+            options: strings(["low", "medium", "high", "xhigh", "max"]),
+        }),
         BaseCodingAgent::QoderCli => None,
         BaseCodingAgent::Amp
         | BaseCodingAgent::CursorAgent
@@ -1817,6 +1823,7 @@ fn model_name(config: &CodingAgent) -> Option<&str> {
         CodingAgent::Hermes(config) => config.model.as_deref(),
         CodingAgent::KiroCli(config) => config.model.as_deref(),
         CodingAgent::DeepseekHarness(config) => config.model.as_deref(),
+        CodingAgent::Antigravity(config) => config.model.as_deref(),
         #[cfg(feature = "qa-mode")]
         CodingAgent::QaMock(_) | CodingAgent::AcpQa(_) => None,
         _ => None,

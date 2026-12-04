@@ -25,6 +25,8 @@ use crate::executors::codex::ReasoningEffort as CodexReasoningEffort;
 pub const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 /// Effort names the Gemini executor turns into a thinking budget.
 pub const GEMINI_EFFORTS: &[&str] = &["low", "medium", "high", "max"];
+/// Effort levels accepted by `agy --effort`.
+pub const ANTIGRAVITY_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct ModelChoice {
@@ -76,6 +78,7 @@ pub fn effort_is_supported(runner: &str, effort: &str) -> bool {
     let effort = effort.trim().to_ascii_lowercase();
     match runner {
         "CLAUDE_CODE" => CLAUDE_EFFORTS.contains(&effort.as_str()),
+        "ANTIGRAVITY" => ANTIGRAVITY_EFFORTS.contains(&effort.as_str()),
         "CODEX" => {
             serde_json::from_value::<CodexReasoningEffort>(Value::String(effort.clone())).is_ok()
         }
@@ -86,6 +89,16 @@ pub fn effort_is_supported(runner: &str, effort: &str) -> bool {
         }
         "QWEN_CODE" | "KIMI_CODE" | "OPENCODE" | "DROID" => !effort.is_empty(),
         _ => false,
+    }
+}
+
+/// Supported thinking effort options for a given runner, when applicable.
+pub fn supported_efforts_for(runner: &str) -> &'static [&'static str] {
+    match runner {
+        "CLAUDE_CODE" => CLAUDE_EFFORTS,
+        "ANTIGRAVITY" => ANTIGRAVITY_EFFORTS,
+        "GEMINI" => GEMINI_EFFORTS,
+        _ => &[],
     }
 }
 
@@ -190,13 +203,109 @@ pub fn codex_catalog_from(cache: Option<&Value>) -> Option<ModelCatalog> {
 
 // ---------------------------------------------------------------- Claude Code
 
-/// Claude Code aliases plus the extra options Claude Code cached for this account.
+fn parse_claude_version_key(id: &str) -> (u8, u32, u32, String, String) {
+    let base = id.split('[').next().unwrap_or(id);
+    let trimmed = base.strip_prefix("claude-").unwrap_or(base);
+    let mut parts = trimmed.split('-');
+    let family = parts.next().unwrap_or("");
+    let family_rank = match family {
+        "opus" => 0,
+        "sonnet" => 1,
+        "haiku" => 2,
+        "fable" => 3,
+        "mythos" => 4,
+        _ => 5,
+    };
+    let rest: Vec<&str> = parts.collect();
+    let major = rest.first().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+    let mut minor = 0u32;
+    let mut suffix_parts = Vec::new();
+    for (idx, token) in rest.iter().enumerate() {
+        if idx == 0 && major > 0 {
+            continue;
+        }
+        if idx == 1 && token.len() <= 2 && let Ok(m) = token.parse::<u32>() {
+            minor = m;
+            continue;
+        }
+        suffix_parts.push(*token);
+    }
+    (family_rank, major, minor, suffix_parts.join("-"), id.to_string())
+}
+
+/// Human-friendly label for exact Claude model IDs (e.g. `claude-opus-4-6` -> `Opus 4.6`).
+pub fn format_claude_model_label(id: &str) -> String {
+    let (main, bracket) = match id.split_once('[') {
+        Some((prefix, rest)) => (prefix, Some(format!("[{rest}"))),
+        None => (id, None),
+    };
+    let Some(trimmed) = main.strip_prefix("claude-") else {
+        return id.to_string();
+    };
+    let mut parts = trimmed.split('-').collect::<Vec<_>>();
+    if parts.is_empty() {
+        return id.to_string();
+    }
+    let family = parts.remove(0);
+    let mut chars = family.chars();
+    let family_cap = match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => family.to_string(),
+    };
+
+    let mut version_parts = Vec::new();
+    let mut tail = Vec::new();
+    for part in parts {
+        if tail.is_empty() && !part.is_empty() && part.len() <= 2 && part.chars().all(|c| c.is_ascii_digit()) {
+            version_parts.push(part);
+        } else {
+            tail.push(part);
+        }
+    }
+
+    let mut out = family_cap;
+    if !version_parts.is_empty() {
+        out.push(' ');
+        out.push_str(&version_parts.join("."));
+    }
+    if !tail.is_empty() {
+        let joined = tail.join("-");
+        if joined.len() == 8 && joined.chars().all(|c| c.is_ascii_digit()) {
+            out.push_str(&format!(
+                " ({}-{}-{})",
+                &joined[0..4],
+                &joined[4..6],
+                &joined[6..8]
+            ));
+        } else {
+            out.push_str(&format!(" ({joined})"));
+        }
+    }
+    if let Some(b) = bracket {
+        out.push(' ');
+        out.push_str(&b);
+    }
+    out
+}
+
+/// Claude Code aliases plus exact versioned models from local cache, settings, and sessions.
 pub fn claude_models(claude_json: Option<&Value>) -> Vec<ModelChoice> {
+    claude_models_from_sources(claude_json, None, &[])
+}
+
+pub fn claude_models_from_sources(
+    claude_json: Option<&Value>,
+    settings_model: Option<&str>,
+    recent_models: &[String],
+) -> Vec<ModelChoice> {
     let mut models = vec![
         choice("opus", "Opus", CLAUDE_EFFORTS, None),
         choice("sonnet", "Sonnet", CLAUDE_EFFORTS, None),
         choice("haiku", "Haiku", CLAUDE_EFFORTS, None),
     ];
+    let mut seen: BTreeSet<String> = models.iter().map(|m| m.id.clone()).collect();
+    let mut versioned: Vec<ModelChoice> = Vec::new();
+
     let extras = claude_json
         .and_then(|value| value.get("additionalModelOptionsCache"))
         .and_then(Value::as_array);
@@ -204,33 +313,174 @@ pub fn claude_models(claude_json: Option<&Value>) -> Vec<ModelChoice> {
         let Some(id) = extra.get("value").and_then(Value::as_str).map(str::trim) else {
             continue;
         };
-        if id.is_empty() || models.iter().any(|model| model.id == id) {
+        if id.is_empty() || !seen.insert(id.to_string()) {
             continue;
         }
         let label = extra
             .get("label")
             .and_then(Value::as_str)
             .filter(|label| !label.trim().is_empty())
-            .unwrap_or(id);
-        models.push(choice(id, label, CLAUDE_EFFORTS, None));
+            .map(str::to_string)
+            .unwrap_or_else(|| format_claude_model_label(id));
+        versioned.push(choice(id, &label, CLAUDE_EFFORTS, None));
     }
+
+    if let Some(costs) = claude_json
+        .and_then(|value| value.get("additionalModelCostsCache"))
+        .and_then(Value::as_object)
+    {
+        for id in costs.keys() {
+            let clean = id.trim();
+            if clean.starts_with("claude-") && seen.insert(clean.to_string()) {
+                versioned.push(choice(
+                    clean,
+                    &format_claude_model_label(clean),
+                    CLAUDE_EFFORTS,
+                    None,
+                ));
+            }
+        }
+    }
+
+    for candidate in settings_model.into_iter().chain(recent_models.iter().map(String::as_str)) {
+        let clean = candidate.trim();
+        if !clean.is_empty() && !matches!(clean, "default" | "best") && seen.insert(clean.to_string()) {
+            versioned.push(choice(
+                clean,
+                &format_claude_model_label(clean),
+                CLAUDE_EFFORTS,
+                None,
+            ));
+        }
+    }
+
+    versioned.sort_by(|a, b| {
+        let (fa, maja, mina, sa, ida) = parse_claude_version_key(&a.id);
+        let (fb, majb, minb, sb, idb) = parse_claude_version_key(&b.id);
+        fa.cmp(&fb)
+            .then_with(|| majb.cmp(&maja))
+            .then_with(|| minb.cmp(&mina))
+            .then_with(|| sb.cmp(&sa))
+            .then_with(|| ida.cmp(&idb))
+    });
+    models.extend(versioned);
     models
 }
 
 pub fn claude_config_file() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|value| !value.is_empty())
-        .map(|dir| PathBuf::from(dir).join(".claude.json"))
-        .or_else(|| dirs::home_dir().map(|home| home.join(".claude.json")))
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        let primary = PathBuf::from(&dir).join(".claude.json");
+        if primary.is_file() {
+            return Some(primary);
+        }
+    }
+    let home = dirs::home_dir()?;
+    let primary = home.join(".claude.json");
+    if primary.is_file() {
+        return Some(primary);
+    }
+    let secondary = home.join(".claude").join(".claude.json");
+    secondary.is_file().then_some(secondary)
+}
+
+fn claude_settings_model() -> Option<String> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".claude")))?;
+    let val = read_json(&dir.join("settings.json"))?;
+    val.get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn claude_recent_session_models() -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Some(projects_dir) = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(|d| PathBuf::from(d).join("projects"))
+        .or_else(|| dirs::home_dir().map(|h| h.join(".claude/projects")))
+    else {
+        return Vec::new();
+    };
+    let Ok(projects) = std::fs::read_dir(&projects_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for proj in projects.flatten() {
+        let Ok(entries) = std::fs::read_dir(proj.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension().and_then(|e| e.to_str()) == Some("jsonl")
+                && let Ok(mtime) = entry.metadata().and_then(|m| m.modified())
+            {
+                files.push((mtime, p));
+            }
+        }
+    }
+    files.sort_by_key(|(mtime, _)| std::cmp::Reverse(*mtime));
+    files.truncate(12);
+
+    let mut found = BTreeSet::new();
+    for (_, path) in files {
+        let Ok(mut fh) = std::fs::File::open(&path) else {
+            continue;
+        };
+        let len = fh.metadata().map(|m| m.len()).unwrap_or(0);
+        if len > 128 * 1024 {
+            let _ = fh.seek(SeekFrom::Start(len - 128 * 1024));
+        }
+        let mut buf = Vec::new();
+        if fh.read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&buf);
+        for line in text.lines() {
+            if !line.contains("\"claude-") {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(line.trim())
+                && let Some(model) = val["message"]["model"].as_str().map(str::trim)
+                && model.starts_with("claude-")
+            {
+                found.insert(model.to_string());
+            }
+        }
+    }
+    found.into_iter().collect()
 }
 
 pub fn claude_catalog_from(claude_json: Option<&Value>) -> ModelCatalog {
+    claude_catalog_from_sources(claude_json, None, &[])
+}
+
+pub fn claude_catalog_from_sources(
+    claude_json: Option<&Value>,
+    settings_model: Option<&str>,
+    recent_models: &[String],
+) -> ModelCatalog {
+    let models = claude_models_from_sources(claude_json, settings_model, recent_models);
+    let newest_sonnet = models
+        .iter()
+        .find(|m| m.id.starts_with("claude-sonnet-"))
+        .map(|m| m.id.as_str())
+        .unwrap_or("sonnet");
+    let newest_opus = models
+        .iter()
+        .find(|m| m.id.starts_with("claude-opus-"))
+        .map(|m| m.id.as_str())
+        .unwrap_or("opus");
     ModelCatalog {
         runner: "CLAUDE_CODE".to_string(),
-        models: claude_models(claude_json),
         source: "Claude Code aliases and ~/.claude.json".to_string(),
-        value: Some(preset("sonnet", Some("medium"))),
-        strongest: Some(preset("opus", Some("high"))),
+        value: Some(preset(newest_sonnet, Some("medium"))),
+        strongest: Some(preset(newest_opus, Some("high"))),
+        models,
     }
 }
 
@@ -355,16 +605,109 @@ pub fn gemini_catalog_from(ids: Vec<String>) -> Option<ModelCatalog> {
     })
 }
 
-// ---------------------------------------------------------------- other CLIs
+// ---------------------------------------------------------------- DeepSeek Harness & other CLIs
+
+pub fn deepseek_harness_models_from_dirs(
+    dsh_home: Option<&Path>,
+    checkout_dir: Option<&Path>,
+) -> Vec<String> {
+    let model_re =
+        Regex::new(r#"(?m)(?:^|\s)model:\s*['"]?([a-zA-Z0-9._:/-]+)['"]?"#).expect("valid regex");
+    let mut discovered: Vec<String> = Vec::new();
+    let mut seen = BTreeSet::new();
+    fn push_id(raw: &str, seen: &mut BTreeSet<String>, discovered: &mut Vec<String>) {
+        let clean = raw.trim();
+        if !clean.is_empty()
+            && !matches!(clean, "null" | "none" | "undefined" | "true" | "false")
+            && seen.insert(clean.to_string())
+        {
+            discovered.push(clean.to_string());
+        }
+    }
+
+    if let Some(dsh) = dsh_home.filter(|p| p.is_dir()) {
+        if let Ok(profiles) = std::fs::read_dir(dsh.join("profiles")) {
+            for prof in profiles.flatten() {
+                for name in ["cordis.patch.yml", "cordis.yml"] {
+                    let path = prof.path().join(name);
+                    if let Ok(text) = std::fs::read_to_string(&path) {
+                        for cap in model_re.captures_iter(&text) {
+                            push_id(&cap[1], &mut seen, &mut discovered);
+                        }
+                    }
+                }
+            }
+        }
+        let audits_dir = dsh.join("storages/memory/audits");
+        if let Ok(entries) = std::fs::read_dir(&audits_dir) {
+            let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    (p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+                        .then(|| e.metadata().and_then(|m| m.modified()).ok().map(|t| (t, p)))
+                        .flatten()
+                })
+                .collect();
+            files.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+            for (_, path) in files.into_iter().take(25) {
+                if let Some(val) = read_json(&path)
+                    && let Some(model) = val.get("model").and_then(Value::as_str)
+                {
+                    push_id(model, &mut seen, &mut discovered);
+                }
+            }
+        }
+    }
+
+    if let Some(checkout) = checkout_dir {
+        let cordis = checkout.join("examples/acp-agent/cordis.yml");
+        if let Ok(text) = std::fs::read_to_string(&cordis) {
+            for cap in model_re.captures_iter(&text) {
+                push_id(&cap[1], &mut seen, &mut discovered);
+            }
+        }
+    }
+
+    let dsh_present = dsh_home.is_some_and(|p| p.is_dir())
+        || which::which("dsh").is_ok();
+    if dsh_present || !discovered.is_empty() {
+        for baseline in [
+            "deepseek-v4-flash",
+            "deepseek-flash",
+            "deepseek-chat",
+            "deepseek-reasoner",
+        ] {
+            push_id(baseline, &mut seen, &mut discovered);
+        }
+    }
+
+    discovered
+}
+
+/// Local DeepSeek Harness model IDs for fallback probe/catalog reporting.
+pub fn deepseek_harness_local_model_ids() -> Vec<String> {
+    let home = dirs::home_dir();
+    let dsh_home = std::env::var_os("DSH_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|h| h.join(".dsh")));
+    let checkout = home.as_ref().map(|h| h.join("deepseek-harness"));
+    deepseek_harness_models_from_dirs(dsh_home.as_deref(), checkout.as_deref())
+}
 
 /// A plain list (for example DeepSeek's configured models) with no effort setting.
 pub fn plain_catalog(runner: &str, ids: &[String], source: &str) -> ModelCatalog {
+    let efforts: Vec<String> = supported_efforts_for(runner)
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
     let models: Vec<ModelChoice> = ids
         .iter()
         .map(|id| ModelChoice {
             id: id.clone(),
             label: id.clone(),
-            efforts: Vec::new(),
+            efforts: efforts.clone(),
             default_effort: None,
         })
         .collect();
@@ -375,7 +718,7 @@ pub fn plain_catalog(runner: &str, ids: &[String], source: &str) -> ModelCatalog
         .map(|id| preset(id, None));
     let strongest = ids
         .iter()
-        .find(|id| id.contains("pro") || id.contains("max"))
+        .find(|id| id.contains("pro") || id.contains("reasoner") || id.contains("max"))
         .or_else(|| ids.first())
         .map(|id| preset(id, None));
     ModelCatalog {
@@ -401,13 +744,23 @@ pub fn local_catalog(runner: &str) -> Option<ModelCatalog> {
         }
         "CLAUDE_CODE" => {
             let config = claude_config_file().and_then(|path| read_json(&path));
-            Some(claude_catalog_from(config.as_ref()))
+            let settings_model = claude_settings_model();
+            let recent_models = claude_recent_session_models();
+            Some(claude_catalog_from_sources(
+                config.as_ref(),
+                settings_model.as_deref(),
+                &recent_models,
+            ))
         }
         "GEMINI" => gemini_catalog_from(
             gemini_bundle_dir()
                 .map(|dir| gemini_models_from_bundle(&dir))
                 .unwrap_or_default(),
         ),
+        "DEEPSEEK_HARNESS" => {
+            let ids = deepseek_harness_local_model_ids();
+            (!ids.is_empty()).then(|| plain_catalog("DEEPSEEK_HARNESS", &ids, "~/.dsh profiles"))
+        }
         _ => None,
     }
 }
@@ -525,6 +878,69 @@ mod tests {
         assert_eq!(catalog.value, Some(preset("deepseek-v4.1-flash", None)));
         assert_eq!(catalog.strongest, Some(preset("deepseek-v4-pro", None)));
         assert!(catalog.models.iter().all(|m| m.efforts.is_empty()));
+    }
+
+    #[test]
+    fn claude_extracts_versioned_models_from_costs_settings_and_sessions() {
+        let config = json!({
+            "additionalModelOptionsCache": [
+                { "value": "claude-fable-5-2[1m]", "label": "Fable" }
+            ],
+            "additionalModelCostsCache": {
+                "claude-opus-4-5-20251101": { "inputTokens": 5 },
+                "claude-opus-4-6": { "inputTokens": 5 },
+                "claude-opus-5-5": { "inputTokens": 4 },
+                "claude-sonnet-4-6": { "inputTokens": 3 },
+                "claude-sonnet-5-5": { "inputTokens": 2 },
+                "claude-haiku-5-5": { "inputTokens": 0.1 }
+            }
+        });
+        let recent = vec!["claude-opus-4-8".to_string()];
+        let models = claude_models_from_sources(Some(&config), Some("claude-sonnet-5"), &recent);
+        let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "opus",
+                "sonnet",
+                "haiku",
+                "claude-opus-5-5",
+                "claude-opus-4-8",
+                "claude-opus-4-6",
+                "claude-opus-4-5-20251101",
+                "claude-sonnet-5-5",
+                "claude-sonnet-5",
+                "claude-sonnet-4-6",
+                "claude-haiku-5-5",
+                "claude-fable-5-2[1m]",
+            ]
+        );
+        assert_eq!(models[3].label, "Opus 5.5");
+        assert_eq!(models[6].label, "Opus 4.5 (2025-11-01)");
+    }
+
+    #[test]
+    fn deepseek_harness_discovers_models_from_dsh_profiles_and_audits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profile_dir = tmp.path().join("profiles/headless");
+        let audits_dir = tmp.path().join("storages/memory/audits");
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        std::fs::create_dir_all(&audits_dir).unwrap();
+        std::fs::write(
+            profile_dir.join("cordis.patch.yml"),
+            "- id: agent-default-model\n  config:\n    model: deepseek-v4-flash\n",
+        )
+        .unwrap();
+        std::fs::write(
+            audits_dir.join("a1.json"),
+            r#"{"model": "deepseek-custom-pro"}"#,
+        )
+        .unwrap();
+
+        let ids = deepseek_harness_models_from_dirs(Some(tmp.path()), None);
+        assert!(ids.contains(&"deepseek-v4-flash".to_string()));
+        assert!(ids.contains(&"deepseek-custom-pro".to_string()));
+        assert!(ids.contains(&"deepseek-chat".to_string()));
     }
 }
 

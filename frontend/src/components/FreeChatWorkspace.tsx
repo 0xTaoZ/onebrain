@@ -29,6 +29,8 @@ import {
   Image as ImageIcon,
   FileText,
   Undo2,
+  Columns2,
+  Brain,
 } from "lucide-react";
 import { ResourceStateNotice } from "@/components/ResourceState";
 import { ScrollArea } from "@/components/ScrollArea";
@@ -39,11 +41,13 @@ import {
   useShortcutScope,
 } from "@/shortcuts/ShortcutProvider";
 import {
+  brainApi,
   chatMessagesApi,
   chatRunsApi,
   sessionAgentsApi,
   projectWorkItemsApi,
 } from "@/lib/api";
+import { buildCompareReplyGroups } from "@/lib/compareReplies";
 import { EmptyChatExamples } from "@/components/WelcomeGuide";
 import { notifyChatInputPrefill } from "@/lib/chatInputPrefill";
 import {
@@ -208,6 +212,13 @@ export const FreeChatWorkspace: React.FC<FreeChatWorkspaceProps> = ({
     linkedWorkItemStatusMenuTarget,
     setLinkedWorkItemStatusMenuTarget,
   ] = useState<LinkedWorkItemStatusMenuTarget>(null);
+  const [expandedCompareIds, setExpandedCompareIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [adoptingReplyId, setAdoptingReplyId] = useState<string | null>(null);
+  const [adoptedReplyIds, setAdoptedReplyIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [linkedWorkItemsLoading, setLinkedWorkItemsLoading] = useState(false);
   const [linkedWorkItemsError, setLinkedWorkItemsError] = useState<
     string | null
@@ -282,6 +293,47 @@ export const FreeChatWorkspace: React.FC<FreeChatWorkspaceProps> = ({
         );
       })
     : messages;
+  const compareGroupsBySourceId = useMemo(
+    () => buildCompareReplyGroups(displayedMessages),
+    [displayedMessages],
+  );
+  const toggleCompareGroup = useCallback((sourceMessageId: string) => {
+    setExpandedCompareIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(sourceMessageId)) next.delete(sourceMessageId);
+      else next.add(sourceMessageId);
+      return next;
+    });
+  }, []);
+  const handleAdoptComparedReply = useCallback(
+    async (question: string, winner: Message, peers: Message[]) => {
+      const zh = locale === "zh";
+      setAdoptingReplyId(winner.id);
+      try {
+        const res = await brainApi.adoptDecision({
+          title: question.trim().split(/\s+/).slice(0, 8).join(" "),
+          winner_agent: winner.sender,
+          winner_model: winner.model ?? null,
+          question,
+          answer: winner.text,
+          alternatives: peers
+            .filter((peer) => peer.id !== winner.id)
+            .map((peer) => peer.sender),
+        });
+        setAdoptedReplyIds((prev) => new Set(prev).add(winner.id));
+        showToast(
+          zh
+            ? `已采纳并写入共享大脑: ${res.path}`
+            : `Adopted into Team brain: ${res.path}`,
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), "error");
+      } finally {
+        setAdoptingReplyId(null);
+      }
+    },
+    [locale, showToast],
+  );
   const workflowCardMessageIds = useMemo(
     () =>
       messages
@@ -1651,21 +1703,114 @@ export const FreeChatWorkspace: React.FC<FreeChatWorkspaceProps> = ({
                   )}
 
                   {msg.isUser ? (
-                    <div
-                      className="whitespace-pre-wrap break-words leading-relaxed text-[var(--ink)] select-text"
-                      style={{ fontSize: `${chatMessageFontSize}px` }}
-                    >
-                      {displayMentionForUserMessage(msg) && (
-                        <>
-                          {renderMentionText(
-                            displayMentionForUserMessage(msg) ?? "",
-                            "implicit-route-mention",
-                          )}
-                          {" "}
-                        </>
-                      )}
-                      {formatMsgText(msg.text)}
-                    </div>
+                    <>
+                      <div
+                        className="whitespace-pre-wrap break-words leading-relaxed text-[var(--ink)] select-text"
+                        style={{ fontSize: `${chatMessageFontSize}px` }}
+                      >
+                        {displayMentionForUserMessage(msg) && (
+                          <>
+                            {renderMentionText(
+                              displayMentionForUserMessage(msg) ?? "",
+                              "implicit-route-mention",
+                            )}
+                            {" "}
+                          </>
+                        )}
+                        {formatMsgText(msg.text)}
+                      </div>
+                      {compareGroupsBySourceId.has(msg.id) && (() => {
+                        const group = compareGroupsBySourceId.get(msg.id)!;
+                        const isExpanded = expandedCompareIds.has(msg.id);
+                        const zh = locale === "zh";
+                        return (
+                          <div className="mt-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleCompareGroup(msg.id)}
+                              className="ui-compare-toggle"
+                            >
+                              <Columns2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {isExpanded
+                                  ? (zh ? "收起对比" : "Hide compare")
+                                  : (zh
+                                      ? `并排对比 ${group.replies.length} 份回答`
+                                      : `Compare ${group.replies.length} replies`)}
+                              </span>
+                            </button>
+                            {isExpanded && (
+                              <div className="ui-compare-deck">
+                                {group.replies.map((reply) => {
+                                  const isAdopted = adoptedReplyIds.has(reply.id);
+                                  const isAdopting = adoptingReplyId === reply.id;
+                                  return (
+                                    <div key={reply.id} className="ui-compare-card">
+                                      <div className="ui-compare-card-head">
+                                        <span className="h-6 w-6 rounded-full bg-[var(--mono-bg)] border border-[var(--mono-border)] flex items-center justify-center text-[9px] font-mono font-bold text-[var(--ink-muted)] shrink-0">
+                                          <AgentCharacterAvatar identity={`${reply.sender} ${reply.model ?? ""}`}>
+                                            {reply.avatar}
+                                          </AgentCharacterAvatar>
+                                        </span>
+                                        <strong className="truncate text-[12px] text-[var(--ink)]">
+                                          {displayChatSenderName(reply.sender)}
+                                        </strong>
+                                        {reply.model && !/^[A-Z][A-Z0-9_]*$/.test(reply.model) && (
+                                          <span className="rounded bg-[var(--surface-3)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] truncate">
+                                            {runtimeModelLabel(reply.model)}
+                                          </span>
+                                        )}
+                                        {reply.cost && (
+                                          <span className="ml-auto font-mono text-[10px] text-[var(--ink-tertiary)] shrink-0">
+                                            {reply.cost}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="ui-compare-card-body">
+                                        <AgentMessageContent
+                                          message={reply}
+                                          t={t}
+                                          messageFontSize={Math.max(12, chatMessageFontSize - 1)}
+                                          onOpenArtifact={handleOpenArtifact}
+                                        />
+                                      </div>
+                                      <div className="ui-compare-card-foot">
+                                        <button
+                                          type="button"
+                                          disabled={isAdopting || isAdopted}
+                                          onClick={() =>
+                                            void handleAdoptComparedReply(
+                                              msg.text,
+                                              reply,
+                                              group.replies,
+                                            )
+                                          }
+                                          className={`ui-btn ${isAdopted ? "ui-compare-adopted" : "ui-btn-primary"}`}
+                                        >
+                                          {isAdopted ? <Check size={12} /> : <Brain size={12} />}
+                                          {isAdopted
+                                            ? (zh ? "已写入大脑" : "Saved to brain")
+                                            : isAdopting
+                                              ? (zh ? "写入中…" : "Saving…")
+                                              : (zh ? "采纳并记入大脑" : "Adopt to brain")}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleJumpToMessage(reply.id)}
+                                          className="ui-link"
+                                        >
+                                          {zh ? "定位" : "Jump"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </>
                   ) : (
                     <AgentMessageContent
                       message={msg}

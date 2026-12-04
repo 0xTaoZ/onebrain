@@ -12,6 +12,7 @@ const NAMES: Record<string, string> = {
   QWEN_CODE: 'Qwen Code',
   OPENCODE: 'OpenCode',
   AMP: 'Amp',
+  ANTIGRAVITY: 'Antigravity',
   DEEPSEEK_HARNESS: 'DeepSeek Harness',
   CURSOR_AGENT: 'Cursor',
   COPILOT: 'Copilot',

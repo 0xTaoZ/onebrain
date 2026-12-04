@@ -7,7 +7,7 @@
   },
   "package": {
     "productName": "OneBrain",
-    "version": "0.1.8"
+    "version": "0.2.0"
   },
   "tauri": {
     "allowlist": {
@@ -19,8 +19,11 @@
         "close": true,
         "maximize": true,
         "minimize": true,
+        "setFocus": true,
+        "show": true,
         "startDragging": true,
-        "unmaximize": true
+        "unmaximize": true,
+        "unminimize": true
       },
       "shell": {
         "open": true

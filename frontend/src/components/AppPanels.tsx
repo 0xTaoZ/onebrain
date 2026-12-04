@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { ActivityLogSheet } from './ActivityLogSheet';
+import { QuotaOverviewSheet } from './QuotaOverviewSheet';
+import { RecallQuickSheet } from './RecallQuickSheet';
 import { SchedulesSheet } from './SchedulesSheet';
 
-export type AppPanel = 'schedules' | 'activity' | 'brain';
+export type AppPanel = 'schedules' | 'activity' | 'brain' | 'recall' | 'quota';
 
 const EVENT = 'onebrain:open-panel';
 
@@ -18,7 +20,7 @@ export function AppPanels() {
   const [panel, setPanel] = useState<AppPanel | null>(null);
 
   useEffect(() => {
-    // 'brain' is a page; the app shell opens it, this host only shows sheets.
+    // 'brain' is a page; the app shell opens it, this host shows modal sheets.
     const open = (event: Event) => {
       const next = (event as CustomEvent<AppPanel>).detail;
       if (next !== 'brain') setPanel(next);
@@ -39,7 +41,14 @@ export function AppPanels() {
 
   if (!panel || !activeSessionId) return null;
   const close = () => setPanel(null);
-  return panel === 'schedules'
-    ? <SchedulesSheet sessionId={activeSessionId} onClose={close} />
-    : <ActivityLogSheet sessionId={activeSessionId} onClose={close} />;
+  if (panel === 'schedules') return <SchedulesSheet sessionId={activeSessionId} onClose={close} />;
+  if (panel === 'activity') return <ActivityLogSheet sessionId={activeSessionId} onClose={close} />;
+  if (panel === 'quota') return <QuotaOverviewSheet sessionId={activeSessionId} onClose={close} />;
+  return (
+    <RecallQuickSheet
+      sessionId={activeSessionId}
+      onClose={close}
+      onOpenFullBrain={() => openAppPanel('brain')}
+    />
+  );
 }

@@ -31,9 +31,10 @@ use crate::{
     command::{CommandBuildError, CommandParts},
     env::{ExecutionEnv, SensitiveValueRedactor, SensitiveValueStreamRedactor},
     executors::{
-        amp::Amp, claude::ClaudeCode, codex::Codex, copilot::Copilot, cursor::CursorAgent,
-        deepseek_harness::DeepseekHarness, droid::Droid, gemini::Gemini, hermes::Hermes,
-        kimi::KimiCode, kiro::KiroCli, opencode::Opencode, pi::Pi, qoder::QoderCli, qwen::QwenCode,
+        amp::Amp, antigravity::Antigravity, claude::ClaudeCode, codex::Codex, copilot::Copilot,
+        cursor::CursorAgent, deepseek_harness::DeepseekHarness, droid::Droid, gemini::Gemini,
+        hermes::Hermes, kimi::KimiCode, kiro::KiroCli, opencode::Opencode, pi::Pi,
+        qoder::QoderCli, qwen::QwenCode,
     },
     logs::utils::patch,
     mcp_config::{McpConfig, MemberMcpConfig},
@@ -46,6 +47,7 @@ use crate::{
 
 pub mod acp;
 pub mod amp;
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod copilot;
@@ -178,6 +180,7 @@ pub enum CodingAgent {
     Hermes,
     KiroCli,
     DeepseekHarness,
+    Antigravity,
     #[cfg(feature = "qa-mode")]
     QaMock(QaMockExecutor),
     #[cfg(feature = "qa-mode")]
@@ -194,6 +197,7 @@ impl CodingAgent {
             Self::Pi(config) => config.acp_mcp_policy = policy,
             Self::Hermes(config) => config.acp_mcp_policy = policy,
             Self::KiroCli(config) => config.acp_mcp_policy = policy,
+            Self::Antigravity(config) => config.acp_mcp_policy = policy,
             #[cfg(feature = "qa-mode")]
             Self::AcpQa(config) => config.acp_mcp_policy = policy,
             _ => {}
@@ -283,7 +287,7 @@ impl CodingAgent {
                 BaseAgentCapability::SetupHelper,
             ],
             Self::Hermes(_) => vec![BaseAgentCapability::ContextUsage],
-            Self::KiroCli(_) | Self::DeepseekHarness(_) => vec![],
+            Self::KiroCli(_) | Self::DeepseekHarness(_) | Self::Antigravity(_) => vec![],
             #[cfg(feature = "qa-mode")]
             Self::QaMock(_) | Self::AcpQa(_) => vec![],
         }
