@@ -5,6 +5,8 @@ use std::{
     env::{join_paths, split_paths},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 use crate::tokio::block_on;
@@ -94,7 +96,21 @@ pub fn merge_paths(primary: impl AsRef<OsStr>, secondary: impl AsRef<OsStr>) -> 
 }
 
 async fn refresh_path() -> bool {
-    let Some(refreshed) = get_fresh_path().await else {
+    const REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
+    static LAST_REFRESH: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    let lock = LAST_REFRESH.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock()
+        && let Some(last) = *guard
+        && last.elapsed() < REFRESH_COOLDOWN
+    {
+        return false;
+    }
+
+    let refreshed = get_fresh_path().await;
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some(Instant::now());
+    }
+    let Some(refreshed) = refreshed else {
         return false;
     };
     let existing = std::env::var_os("PATH").unwrap_or_default();
@@ -184,6 +200,197 @@ impl UnixShell {
 }
 
 #[cfg(not(windows))]
+const PATH_MARKER_START: &str = "__ONEBRAIN_PATH_START__";
+#[cfg(not(windows))]
+const PATH_MARKER_END: &str = "__ONEBRAIN_PATH_END__";
+
+#[cfg(not(windows))]
+fn extract_marked_path(stdout: &str) -> Option<String> {
+    let start = stdout.rfind(PATH_MARKER_START)?;
+    let rest = &stdout[start + PATH_MARKER_START.len()..];
+    let end = rest.find(PATH_MARKER_END)?;
+    let extracted = rest[..end].trim();
+    if extracted.is_empty() {
+        None
+    } else {
+        Some(extracted.to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn parse_semver_tuple(name: &str) -> (u64, u64, u64) {
+    let trimmed = name.trim().trim_start_matches(['v', 'V']);
+    let mut parts = trimmed
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|part| part.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[cfg(not(windows))]
+fn resolve_nvm_alias(nvm_dir: &Path, alias: &str, depth: usize) -> Option<String> {
+    if depth > 6 {
+        return None;
+    }
+    let clean = alias.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let alias_file = nvm_dir.join("alias").join(clean);
+    if alias_file.is_file()
+        && let Ok(next) = std::fs::read_to_string(&alias_file)
+    {
+        let next = next.trim();
+        if !next.is_empty() && next != clean {
+            if let Some(resolved) = resolve_nvm_alias(nvm_dir, next, depth + 1) {
+                return Some(resolved);
+            }
+            return Some(next.to_string());
+        }
+    }
+    Some(clean.to_string())
+}
+
+#[cfg(not(windows))]
+fn discover_nvm_node_bins(nvm_dir: &Path) -> Vec<PathBuf> {
+    let versions_dir = nvm_dir.join("versions").join("node");
+    let Ok(entries) = std::fs::read_dir(&versions_dir) else {
+        return Vec::new();
+    };
+    let mut versions: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let bin = entry.path().join("bin");
+            bin.is_dir().then_some((name, bin))
+        })
+        .collect();
+    versions.sort_by(|(a, _), (b, _)| {
+        parse_semver_tuple(b)
+            .cmp(&parse_semver_tuple(a))
+            .then_with(|| b.cmp(a))
+    });
+
+    let mut ordered = Vec::new();
+    if let Some(default_spec) = resolve_nvm_alias(nvm_dir, "default", 0) {
+        let normalized = default_spec.trim_start_matches(['v', 'V']);
+        if let Some((_, bin)) = versions.iter().find(|(name, _)| {
+            let clean_name = name.trim_start_matches(['v', 'V']);
+            clean_name == normalized
+                || clean_name.starts_with(&format!("{normalized}."))
+        }) {
+            ordered.push(bin.clone());
+        }
+    }
+    for (_, bin) in versions {
+        if !ordered.contains(&bin) {
+            ordered.push(bin);
+        }
+    }
+    ordered
+}
+
+#[cfg(not(windows))]
+fn discover_fnm_node_bins(fnm_dir: &Path) -> Vec<PathBuf> {
+    let mut bins = Vec::new();
+    let default_bin = fnm_dir.join("aliases").join("default").join("bin");
+    if default_bin.is_dir() {
+        bins.push(default_bin);
+    }
+    let versions_dir = fnm_dir.join("node-versions");
+    if let Ok(entries) = std::fs::read_dir(&versions_dir) {
+        let mut versions: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let bin = entry.path().join("installation").join("bin");
+                bin.is_dir().then_some((name, bin))
+            })
+            .collect();
+        versions.sort_by(|(a, _), (b, _)| {
+            parse_semver_tuple(b)
+                .cmp(&parse_semver_tuple(a))
+                .then_with(|| b.cmp(a))
+        });
+        for (_, bin) in versions {
+            if !bins.contains(&bin) {
+                bins.push(bin);
+            }
+        }
+    }
+    bins
+}
+
+#[cfg(not(windows))]
+fn well_known_unix_tool_paths(home: Option<&Path>, nvm_dir_env: Option<&Path>) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+
+    if let Some(home) = home {
+        candidates.push(home.join(".local").join("bin"));
+        candidates.push(home.join(".claude").join("local"));
+        candidates.push(home.join(".npm-global").join("bin"));
+        candidates.push(home.join(".volta").join("bin"));
+        candidates.push(home.join(".bun").join("bin"));
+        candidates.push(home.join(".yarn").join("bin"));
+        candidates.push(
+            home.join(".config")
+                .join("yarn")
+                .join("global")
+                .join("node_modules")
+                .join(".bin"),
+        );
+        candidates.push(home.join("Library").join("pnpm"));
+        candidates.push(home.join(".local").join("share").join("pnpm"));
+        candidates.push(home.join(".n").join("bin"));
+        candidates.push(home.join(".nodenv").join("shims"));
+        candidates.push(home.join(".asdf").join("shims"));
+        candidates.push(home.join(".local").join("share").join("mise").join("shims"));
+        candidates.push(home.join(".pyenv").join("shims"));
+        candidates.push(home.join(".conda").join("bin"));
+        candidates.push(home.join("miniconda3").join("bin"));
+        candidates.push(home.join("anaconda3").join("bin"));
+        candidates.push(home.join(".cargo").join("bin"));
+        candidates.push(home.join("bin"));
+
+        let nvm_dir = nvm_dir_env
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| home.join(".nvm"));
+        candidates.extend(discover_nvm_node_bins(&nvm_dir));
+
+        for fnm_root in [
+            home.join(".fnm"),
+            home.join("Library").join("Application Support").join("fnm"),
+            home.join(".local").join("share").join("fnm"),
+        ] {
+            candidates.extend(discover_fnm_node_bins(&fnm_root));
+        }
+    } else if let Some(nvm_dir) = nvm_dir_env {
+        candidates.extend(discover_nvm_node_bins(nvm_dir));
+    }
+
+    for system_dir in [
+        "/opt/homebrew/bin",
+        "/opt/homebrew/sbin",
+        "/opt/homebrew/anaconda3/bin",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/opt/local/bin",
+    ] {
+        candidates.push(PathBuf::from(system_dir));
+    }
+
+    let mut seen = HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|path| path.is_dir() && seen.insert(path.clone()))
+        .collect()
+}
+
+#[cfg(not(windows))]
 async fn get_fresh_path() -> Option<String> {
     use std::{process::Stdio, time::Duration};
 
@@ -191,14 +398,27 @@ async fn get_fresh_path() -> Option<String> {
 
     async fn run(shell: &UnixShell) -> Option<String> {
         let mut cmd = Command::new(shell.path());
-        if shell.login() {
+        let is_fish = shell
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("fish"));
+
+        if shell.login() || is_fish {
             cmd.arg("-l");
         }
-        if let Some(source_command) = shell.source_command() {
-            cmd.arg("-c")
-                .arg(format!("{source_command}; printf '%s' \"$PATH\""));
+        if is_fish {
+            cmd.arg("-c").arg(format!(
+                "printf '{PATH_MARKER_START}%s{PATH_MARKER_END}' (string join ':' $PATH)"
+            ));
+        } else if let Some(source_command) = shell.source_command() {
+            cmd.arg("-c").arg(format!(
+                "{{ {source_command} >/dev/null 2>&1 || true; }}; printf '{PATH_MARKER_START}%s{PATH_MARKER_END}' \"$PATH\""
+            ));
         } else {
-            cmd.arg("-c").arg("printf '%s' \"$PATH\"");
+            cmd.arg("-c").arg(format!(
+                "printf '{PATH_MARKER_START}%s{PATH_MARKER_END}' \"$PATH\""
+            ));
         }
         cmd.env("TERM", "dumb")
             .stdout(Stdio::piped())
@@ -233,11 +453,8 @@ async fn get_fresh_path() -> Option<String> {
             }
         };
 
-        if !output.status.success() {
-            return None;
-        }
-        let path = String::from_utf8(output.stdout).ok()?.trim().to_string();
-        if path.is_empty() { None } else { Some(path) }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        extract_marked_path(&stdout)
     }
 
     let mut paths = Vec::new();
@@ -257,6 +474,15 @@ async fn get_fresh_path() -> Option<String> {
         {
             paths.push(path);
         }
+    }
+
+    let nvm_dir_env = std::env::var_os("NVM_DIR").map(PathBuf::from);
+    let fallback_dirs =
+        well_known_unix_tool_paths(dirs::home_dir().as_deref(), nvm_dir_env.as_deref());
+    if let Ok(joined) = join_paths(&fallback_dirs)
+        && !joined.is_empty()
+    {
+        paths.push(joined.to_string_lossy().into_owned());
     }
 
     if paths.is_empty() {
@@ -335,4 +561,72 @@ fn get_fresh_path_blocking() -> Option<String> {
         .into_iter()
         .reduce(|a, b| merge_paths(&a, &b))
         .map(|merged| merged.to_string_lossy().into_owned())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_marked_path_ignores_shell_banner_output() {
+        let noisy = "Welcome to Oh My Zsh!\nWarning: something\n__ONEBRAIN_PATH_START__/Users/ming/.nvm/versions/node/v22.22.2/bin:/Users/ming/.local/bin:/usr/bin__ONEBRAIN_PATH_END__\n";
+        assert_eq!(
+            extract_marked_path(noisy).as_deref(),
+            Some("/Users/ming/.nvm/versions/node/v22.22.2/bin:/Users/ming/.local/bin:/usr/bin")
+        );
+        assert_eq!(extract_marked_path("no markers here"), None);
+    }
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "onebrain-shell-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn discover_nvm_node_bins_prefers_default_alias_then_descending_semver() {
+        let nvm = make_temp_dir("nvm");
+        std::fs::create_dir_all(nvm.join("alias")).expect("alias dir");
+        std::fs::write(nvm.join("alias").join("default"), "20\n").expect("default alias");
+
+        for ver in ["v18.19.0", "v20.18.1", "v22.22.2"] {
+            std::fs::create_dir_all(nvm.join("versions").join("node").join(ver).join("bin"))
+                .expect("version bin");
+        }
+
+        let bins = discover_nvm_node_bins(&nvm);
+        let names: Vec<String> = bins
+            .iter()
+            .filter_map(|p| {
+                p.parent()
+                    .and_then(|v| v.file_name())
+                    .and_then(|n| n.to_str())
+                    .map(String::from)
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&nvm);
+        assert_eq!(names, vec!["v20.18.1", "v22.22.2", "v18.19.0"]);
+    }
+
+    #[test]
+    fn well_known_unix_tool_paths_discovers_local_bin_and_nvm() {
+        let home = make_temp_dir("home");
+        let local_bin = home.join(".local").join("bin");
+        let nvm_bin = home
+            .join(".nvm")
+            .join("versions")
+            .join("node")
+            .join("v22.22.2")
+            .join("bin");
+        std::fs::create_dir_all(&local_bin).expect("local bin");
+        std::fs::create_dir_all(&nvm_bin).expect("nvm bin");
+
+        let discovered = well_known_unix_tool_paths(Some(&home), None);
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(discovered.contains(&local_bin));
+        assert!(discovered.contains(&nvm_bin));
+    }
 }

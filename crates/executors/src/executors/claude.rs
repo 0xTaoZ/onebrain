@@ -387,18 +387,30 @@ impl StandardCodingAgentExecutor for ClaudeCode {
     }
 
     fn get_availability_info(&self) -> AvailabilityInfo {
-        let auth_file_path = dirs::home_dir().map(|home| home.join(".claude.json"));
+        let auth_candidates = dirs::home_dir()
+            .map(|home| {
+                [
+                    home.join(".claude.json"),
+                    home.join(".claude").join(".claude.json"),
+                ]
+            })
+            .into_iter()
+            .flatten();
 
-        if let Some(path) = auth_file_path
-            && let Some(timestamp) = std::fs::metadata(&path)
+        for path in auth_candidates {
+            if let Some(timestamp) = std::fs::metadata(&path)
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64)
-        {
-            return AvailabilityInfo::LoginDetected {
-                last_auth_timestamp: timestamp,
-            };
+            {
+                return AvailabilityInfo::LoginDetected {
+                    last_auth_timestamp: timestamp,
+                };
+            }
+        }
+        if crate::command::command_is_available("claude", &self.cmd) {
+            return AvailabilityInfo::InstallationFound;
         }
         AvailabilityInfo::NotFound
     }

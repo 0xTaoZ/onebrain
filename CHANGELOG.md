@@ -2,6 +2,14 @@
 
 All notable changes to **OneBrain Rooms** are documented in this file.
 
+## [0.2.1] - 2026-12-05
+
+### Fixes
+- **macOS GUI local CLI & Node discovery (`shell.rs`, `claude.rs`, `codex.rs`)**:
+  - Added sentinel-delimited `$PATH` extraction when refreshing from login shells so Oh My Zsh / Powerlevel10k / `.zshrc` stdout output or non-zero plugin hooks never corrupt or discard discovered paths; added `fish` shell support and 30s refresh throttling to prevent repeated shell spawns.
+  - Added direct filesystem fallbacks for common tool & version-manager directories (`~/.local/bin`, `~/.nvm/versions/node/*/bin` respecting `alias/default` + descending semver, `~/.fnm`, `~/.volta/bin`, `~/.bun/bin`, `~/Library/pnpm`, `~/.npm-global/bin`, `~/.yarn/bin`, `~/.n/bin`, `~/.nodenv/shims`, `~/.asdf/shims`, `~/.local/share/mise/shims`, `~/.pyenv/shims`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/usr/local/bin`).
+  - Expanded Claude Code and Codex availability checks to detect `~/.claude/.claude.json` and direct `claude` / `codex` executables on `PATH`.
+
 ## [0.2.0] - 2026-12-05
 
 **Claude hit its limit? Codex or Gemini picks up mid-task — and already knows everything your team decided.**

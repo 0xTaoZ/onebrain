@@ -452,7 +452,10 @@ impl StandardCodingAgentExecutor for Codex {
             .map(|home| home.join("version.json").exists())
             .unwrap_or(false);
 
-        if mcp_config_found || installation_indicator_found {
+        if mcp_config_found
+            || installation_indicator_found
+            || crate::command::command_is_available("codex", &self.cmd)
+        {
             AvailabilityInfo::InstallationFound
         } else {
             AvailabilityInfo::NotFound
